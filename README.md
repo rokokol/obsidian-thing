@@ -8,6 +8,7 @@
 [![GHCR](https://img.shields.io/badge/container-GHCR-555)](https://github.com/rokokol/obsidian-thing/pkgs/container/obsidian-thing)
 [![license](https://img.shields.io/badge/license-MIT-3DA639)](LICENSE)
 [![workarounds](https://img.shields.io/badge/docs-workarounds-555)](WORKAROUNDS.md)
+![Cover](site/assets/cover.png)
 
 </div>
 

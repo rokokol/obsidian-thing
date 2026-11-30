@@ -7,11 +7,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1793100083,
-        "narHash": "sha256-pY/VFkQNtHg1xDorFcQTowYZ7jRJWEoyfcbBQ3OACdY=",
+        "lastModified": 1795867061,
+        "narHash": "sha256-Pj59JoTSkFLBESyxplrlp5k6KyTxh1EzhFviQ9djCmw=",
         "owner": "rokokol",
         "repo": "nix-best-practices-skill",
-        "rev": "b630f92842b103c6b5f6c2fc1f7ed1ab69f1d088",
+        "rev": "4d128426e6ba8830ded38f6b55f0dec634310e9c",
         "type": "github"
       },
       "original": {
@@ -22,11 +22,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1794890597,
-        "narHash": "sha256-lME2lHoDHAaSHP3/okgiVoJ0icVEvsQH8LeU3We7tcc=",
+        "lastModified": 1795911899,
+        "narHash": "sha256-OKvZpNQnLc24N/vuklyiHDYmFT4ZQRb5b3Rovh1/Hkg=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+        "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
         "type": "github"
       },
       "original": {

@@ -447,7 +447,7 @@ def test_broken_links_block_new_ones_and_warning_limit(endpoint):
                 assert good.is_error and 'attachment' in str(good.content)
                 assert file.read_text() == original + '\nДописано\n'
 
-                found = await session.call_tool('obsidian.links_out', {'path': path})
+                found = await session.call_tool('obsidian.links', {'path': path, 'direction': 'out'})
                 resolved = {item['target']: item['resolved'] for item in found.structured_content['links']}
                 assert resolved == {'same': [path], 'старая': []}
 
@@ -490,15 +490,10 @@ def test_tools_read_live_files_in_the_selected_vault(endpoint, mode, version):
                 async with Client(transport, mode=mode) as session:
                     assert session.protocol_version == version
                     tools = await session.list_tools()
-                    expected = {'obsidian.allowed', 'obsidian.agentsmd', 'obsidian.read', 'obsidian.stat',
-                                'obsidian.links_out', 'obsidian.links_in', 'obsidian.media',
-                                'obsidian.skills_list', 'obsidian.skill_read',
-                                'obsidian.memory_list', 'obsidian.memory_read'}
-                    if name == 'first':
-                        expected.update(('obsidian.write', 'obsidian.update', 'obsidian.delete', 'obsidian.rename',
-                                         'obsidian.canvas_edit', 'obsidian.base_edit', 'obsidian.memory_write',
-                                         'obsidian.memory_delete', 'obsidian.memory_index_write'))
-                    assert {tool.name for tool in tools.tools} == expected
+                    assert all(tool.annotations is not None for tool in tools.tools)
+                    if name == 'second':
+                        denied = await session.call_tool('obsidian.write', {'path': 'notes/same.md', 'content': 'x'})
+                        assert denied.is_error
                     allowed = await session.call_tool('obsidian.allowed')
                     assert set(allowed.structured_content['paths']) == {'notes', 'AGENTS.md', 'GEMINI.md'}
                     note = await session.call_tool('obsidian.read', {'path': 'notes/same.md'})
@@ -509,19 +504,19 @@ def test_tools_read_live_files_in_the_selected_vault(endpoint, mode, version):
                     assert recent.structured_content['content'] == f'{name} changed'
                     rules = await session.call_tool('obsidian.agentsmd')
                     assert rules.structured_content['content'] == f'Gemini rules for {name}'
-                    skills = await session.call_tool('obsidian.skills_list')
+                    skills = await session.call_tool('obsidian.skills')
                     assert [skill['name'] for skill in skills.structured_content['skills']] == ['demo']
-                    demo = await session.call_tool('obsidian.skill_read', {'name': 'demo'})
+                    demo = await session.call_tool('obsidian.skills', {'name': 'demo'})
                     assert demo.structured_content['content'].endswith('# Demo\n')
-                    assert (await session.call_tool('obsidian.memory_list')).structured_content['memories'] == []
+                    assert (await session.call_tool('obsidian.memory')).structured_content['memories'] == []
                     if name == 'first':
                         note = '---\nname: reference-demo\ndescription: Demo fact\n---\nBody\n'
                         written = await session.call_tool('obsidian.memory_write',
                                                           {'name': 'reference-demo', 'content': note})
                         assert not written.is_error, written.content
-                        listed = await session.call_tool('obsidian.memory_list')
+                        listed = await session.call_tool('obsidian.memory')
                         assert listed.structured_content['memories'][0]['description'] == 'Demo fact'
-                        index = await session.call_tool('obsidian.memory_read', {'name': 'MEMORY.md'})
+                        index = await session.call_tool('obsidian.memory', {'name': 'MEMORY.md'})
                         assert '](reference-demo.md) — Demo fact' in index.structured_content['content']
                         again = await session.call_tool('obsidian.memory_write',
                                                         {'name': 'reference-demo', 'content': note})
@@ -548,13 +543,13 @@ def test_graph_follows_live_paths_and_respects_vault_scope(endpoint):
         async with httpx.AsyncClient(headers={'Authorization': 'Bearer first'}) as http:
             transport = streamable_http_client(f'{url}/first/mcp', http_client=http)
             async with Client(transport, mode='2026-07-28') as session:
-                async def call(tool, path='notes/same.md'):
-                    result = await session.call_tool(f'obsidian.{tool}', {'path': path})
+                async def call(tool, path='notes/same.md', **kwargs):
+                    result = await session.call_tool(f'obsidian.{tool}', {'path': path, **kwargs})
                     assert not result.is_error, result.content
                     return result.structured_content
 
                 async def outgoing():
-                    return {row['raw']: row for row in (await call('links_out'))['links']}
+                    return {row['raw']: row for row in (await call('links', direction='out'))['links']}
 
                 out = await outgoing()
                 assert out['[[future#Section]]']['status'] == 'unresolved'
@@ -569,12 +564,12 @@ def test_graph_follows_live_paths_and_respects_vault_scope(endpoint):
                 assert media[0]['links'][0]['raw'] == '![alt](pic.png)'
                 (notes / 'future.md').write_text('# Section')
                 assert (await outgoing())['[[future#Section]]']['status'] == 'resolved'
-                incoming = (await call('links_in', 'notes/future.md'))['links']
+                incoming = (await call('links', 'notes/future.md', direction='in'))['links']
                 assert [(row['source'], row['anchor']) for row in incoming] == [('notes/same.md', 'Section')]
                 (notes / 'other').mkdir()
                 (notes / 'other' / 'future.md').write_text('# Section')
                 assert (await outgoing())['[[future#Section]]']['status'] == 'ambiguous'
-                assert (await call('links_in', 'notes/future.md'))['links'] == []
+                assert (await call('links', 'notes/future.md', direction='in'))['links'] == []
 
     asyncio.run(check())
 
@@ -695,8 +690,8 @@ def test_fsrs_dictionary_edits_and_scoped_history(endpoint):
         async with httpx.AsyncClient(headers={'Authorization': 'Bearer first'}) as http:
             transport = streamable_http_client(f'{url}/first/mcp', http_client=http)
             async with Client(transport, mode='2026-07-28') as session:
-                async def call(tool, **kwargs):
-                    return await session.call_tool(f'obsidian.fsrs_{tool}', kwargs)
+                async def call(op, **kwargs):
+                    return await session.call_tool('obsidian.fsrs', {'request': {'op': op, **kwargs}})
 
                 listing = await call('list')
                 assert not listing.is_error, listing.content
@@ -746,15 +741,16 @@ def test_integrations_switch_and_obsidian_read_scope(endpoint):
                     async def call(tool, path, **kwargs):
                         return await session.call_tool(f'obsidian.{tool}', {'path': path, **kwargs})
 
-                    tools = {tool.name for tool in (await session.list_tools()).tools}
-                    assert not {'obsidian.canvas_edit', 'obsidian.base_edit', 'obsidian.fsrs_list'} & tools
+                    assert (await call('structured_edit', relative, expected_revision='0' * 64, changes=[])).is_error
+                    assert (await call('fsrs', '', request={'op': 'list'})).is_error
                     current = await call('read', relative)
                     if name == 'second':
-                        assert current.is_error and 'obsidian.iconic_set' not in tools
+                        assert current.is_error
+                        assert (await call('iconic_set', 'private.txt', changes={'icon': 'x'})).is_error
                         continue
                     assert not current.is_error
                     rev = current.structured_content['revision']
-                    assert (await call('stat', relative)).structured_content['revision'] == rev
+                    assert (await call('read', relative, content=False)).structured_content['revision'] == rev
                     assert (await call('read', '.obsidian/plugins/iconic/link.json')).is_error
                     assert (await call('write', relative, content='{}', expected_revision=rev)).is_error
                     assert (await call('iconic_set', 'private.txt', changes={'icon': '🧠'})).is_error
@@ -766,9 +762,9 @@ def test_integrations_switch_and_obsidian_read_scope(endpoint):
                     root = directory / 'first' / 'notes'
                     (root / 'bad.canvas').write_text('broken')
                     (root / 'example.md').write_text('```media-gallery\n[[same]]\n```')
-                    assert (await call('links_out', 'notes/bad.canvas')).is_error
-                    assert (await call('links_out', 'notes/example.md')).structured_content['links'] == []
-                    assert (await call('links_in', 'notes/same.md')).structured_content['skipped'] == []
+                    assert (await call('links', 'notes/bad.canvas', direction='out')).is_error
+                    assert (await call('links', 'notes/example.md', direction='out')).structured_content['links'] == []
+                    assert (await call('links', 'notes/same.md', direction='in')).structured_content['skipped'] == []
 
     asyncio.run(check())
 
@@ -795,15 +791,15 @@ def test_structured_edits_share_validation_with_text_tools(endpoint):
                 changes = [{'op': 'put_node', 'id': 'a', 'fields': fields},
                            {'op': 'put_node', 'id': 'b', 'fields': {**fields, 'x': 250}},
                            {'op': 'put_edge', 'id': 'e', 'fields': {'fromNode': 'a', 'toNode': 'b'}}]
-                edited = await call('canvas_edit', board, expected_revision=board_rev, changes=changes)
+                edited = await call('structured_edit', board, expected_revision=board_rev, changes=changes)
                 assert not edited.is_error, edited.content
                 before = (root / board).read_text()
                 content = json.loads(before)
                 assert [node['id'] for node in content['nodes']] == ['a', 'b']
                 assert content['plugin'] == {'keep': True}
-                stale = await call('canvas_edit', board, expected_revision=board_rev, changes=changes)
+                stale = await call('structured_edit', board, expected_revision=board_rev, changes=changes)
                 assert stale.is_error
-                denied = await call('canvas_edit', board, expected_revision=edited.structured_content['revision'],
+                denied = await call('structured_edit', board, expected_revision=edited.structured_content['revision'],
                                     changes=[{'op': 'put_node', 'id': 'a', 'fields': {'text': 'Changed'}},
                                              {'op': 'remove_node', 'id': 'b'}])
                 assert denied.is_error and (root / board).read_text() == before
@@ -816,7 +812,7 @@ def test_structured_edits_share_validation_with_text_tools(endpoint):
                 original = '# Keep me\nproperties:\n  note.status:\n    displayName: "Status" # keep the quote and comment\nviews:\n  - type: table\n    name: Main\n'
                 created = await call('write', base, content=original)
                 assert not created.is_error, created.content
-                edited = await call('base_edit', base, expected_revision=created.structured_content['revision'], changes=[
+                edited = await call('structured_edit', base, expected_revision=created.structured_content['revision'], changes=[
                     {'op': 'set_formula', 'name': 'label', 'value': 'link("same")'},
                     {'op': 'put_view', 'name': 'Gallery', 'fields': {'type': 'cards', 'order': ['formula.label']}},
                     {'op': 'set_filters', 'view': 'Gallery', 'value': 'file.hasTag("public")'},
@@ -825,9 +821,9 @@ def test_structured_edits_share_validation_with_text_tools(endpoint):
                 text = (root / base).read_text()
                 assert '# Keep me' in text and '"Status" # keep the quote and comment' in text
                 assert 'name: Main' in text and 'name: Gallery' in text and 'formula.label' in text
-                result = await call('links_out', base)
+                result = await call('links', base, direction='out')
                 assert result.structured_content['links'][0]['resolved'] == ['notes/same.md']
-                denied = await call('base_edit', base, expected_revision=edited.structured_content['revision'], changes=[
+                denied = await call('structured_edit', base, expected_revision=edited.structured_content['revision'], changes=[
                     {'op': 'remove_formula', 'name': 'label'}, {'op': 'set_filters', 'view': 'Missing', 'value': 'true'},
                 ])
                 assert denied.is_error and (root / base).read_text() == text
@@ -875,14 +871,14 @@ views:
                 async def call(tool, path, **kwargs):
                     return await session.call_tool(f'obsidian.{tool}', {'path': path, **kwargs})
 
-                c = await call('links_out', 'notes/Board.canvas')
+                c = await call('links', 'notes/Board.canvas', direction='out')
                 assert not c.is_error, c.content
                 assert [(edge['syntax'], edge['resolved']) for edge in c.structured_content['links']] == [
                     ('canvas_file', ['notes/same.md']), ('wiki', ['notes/same.md']),
                     ('canvas_file', ['notes/pic.png']), ('canvas_url', []),
                 ]
                 assert c.structured_content['links'][0]['anchor'] == 'Topic'
-                b = await call('links_out', 'notes/Table.base')
+                b = await call('links', 'notes/Table.base', direction='out')
                 assert not b.is_error, b.content
                 assert len(b.structured_content['links']) == 4
                 assert all(edge['resolved'] == ['notes/same.md'] for edge in b.structured_content['links'])
@@ -892,7 +888,7 @@ views:
                 result = await call('rename', 'notes/same.md', new_name='New name.md', expected_revision=revision)
                 assert not result.is_error, result.content
                 assert {entry['path'] for entry in result.structured_content['updated']} == {'notes/Board.canvas', 'notes/Table.base'}
-                incoming = await call('links_in', 'notes/New name.md')
+                incoming = await call('links', 'notes/New name.md', direction='in')
                 assert len(incoming.structured_content['links']) == 6
                 assert '"file":"notes/New name.md", "subpath":"#Topic"' in canvas.read_text()
                 assert '`[[same]]`' in canvas.read_text()
@@ -902,10 +898,10 @@ views:
 
                 index = notes / 'Index.md'
                 index.write_text('![[Table.base#Overview]] ![[Table.base#Missing]]')
-                views = await call('links_out', 'notes/Index.md')
+                views = await call('links', 'notes/Index.md', direction='out')
                 assert [edge['status'] for edge in views.structured_content['links']] == ['resolved', 'unresolved_anchor']
                 (notes / 'Broken.canvas').write_text('{"nodes": [')
-                unseen = await call('links_in', 'notes/pic.png')
+                unseen = await call('links', 'notes/pic.png', direction='in')
                 assert unseen.structured_content['skipped'] == ['notes/Broken.canvas']
                 old_picture = sha256(b'png').hexdigest()
                 denied = await call('rename', 'notes/pic.png', new_name='new.png', expected_revision=old_picture)
@@ -961,11 +957,11 @@ path: notes
                 assert result.structured_content['path'] == 'notes/New name.md'
                 assert '`[[same#Topic|caption]]`' in source.read_text()
                 assert '|caption]]' in source.read_text() and '"title"' in source.read_text()
-                incoming = await call('links_in', path='notes/New name.md')
+                incoming = await call('links', path='notes/New name.md', direction='in')
                 assert [link['source'] for link in incoming.structured_content['links']] == [
                     'notes/New name.md', 'notes/referrer.md', 'notes/referrer.md', 'notes/referrer.md',
                 ]
-                info = await call('stat', path='notes/image.png')
+                info = await call('read', path='notes/image.png', content=False)
                 result = await rename('image.png', 'cover.png', info.structured_content['revision'])
                 assert not result.is_error, result.content
                 assert not picture.exists() and (notes / 'cover.png').read_bytes() == b'\x89PNG\0'

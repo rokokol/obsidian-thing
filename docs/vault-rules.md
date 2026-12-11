@@ -62,7 +62,7 @@ Known types: `note`, `abstract`, `summary`, `tldr`, `info`, `todo`, `tip`, `hint
 
 Applies to Markdown. Each wikilink and embed must resolve inside the vault and inside the allowed paths. A link can omit the `.md` extension. A folder in the link narrows the match. A heading or block anchor must exist in the target note
 
-Use [`obsidian.links_out`](graph.md) to inspect the resolution of links in a note before a write
+Use [`obsidian.links`](graph.md) with `direction = "out"` to inspect the resolution of links in a note before a write
 
 ## bases
 

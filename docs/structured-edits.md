@@ -1,12 +1,12 @@
 # Edit Canvas and Base files
 
-Call `obsidian.agentsmd` before the first edit. Read the file with `obsidian.read` and pass its `revision` as `expected_revision`. The tools apply `changes` in order and validate the final document. If any step fails, the file stays unchanged
+Call `obsidian.agentsmd` before the first edit. Read the file with `obsidian.read` and pass its `revision` as `expected_revision`. `obsidian.structured_edit` applies `changes` in order and validates the final document. The file extension selects the Canvas or Base editor. If any step fails, the file stays unchanged
 
 Use `obsidian.write` to create a file. You can also use `obsidian.write` and `obsidian.update` to edit one. All write tools check document structure and run the configured write checks before they replace a file
 
 ## Canvas
 
-Call `obsidian.canvas_edit` with `path`, `expected_revision` and `changes`
+Call `obsidian.structured_edit` with a `.canvas` path, `expected_revision` and `changes`
 
 | `op` | Fields | Effect |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ A new node needs `type`, coordinates, dimensions, and the fields for its node ty
 
 ## Bases
 
-Call `obsidian.base_edit` with `path`, `expected_revision` and `changes`
+Call `obsidian.structured_edit` with a `.base` path, `expected_revision` and `changes`
 
 | `op` | Fields | Effect |
 | --- | --- | --- |

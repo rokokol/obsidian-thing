@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Consolidate the tool set: `obsidian.skills`, `obsidian.memory`, `obsidian.links`, `obsidian.structured_edit` and `obsidian.fsrs` replace fourteen older tools
+- Read the revision and size of any file through `obsidian.read` with `content = false`
+- Replace `MEMORY.md` through `obsidian.memory_write` with `name = "MEMORY.md"`
+- Select Canvas or Base in `obsidian.structured_edit` by file extension
+- Pass one `request` with an `op` to `obsidian.fsrs`
+- Add MCP tool annotations for read-only, destructive, idempotent and open-world behaviour
+- Publish compact output schemas where the result shape varies
+
+### Removed
+
+- `obsidian.stat`, `obsidian.skills_list`, `obsidian.skill_read`, `obsidian.memory_list`, `obsidian.memory_read`, `obsidian.memory_index_write`, `obsidian.links_out`, `obsidian.links_in`, `obsidian.canvas_edit`, `obsidian.base_edit`, `obsidian.fsrs_list`, `obsidian.fsrs_read`, `obsidian.fsrs_history` and `obsidian.fsrs_edit`
+
 ## [0.1.0] - 2026-11-28
 
 ### Changed

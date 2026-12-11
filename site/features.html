@@ -91,11 +91,11 @@
       <div class="grid grid-3">
         <div class="card">
           <h3 data-ru="Файл с ревизией">A file with its revision</h3>
-          <p data-ru="&lt;code&gt;obsidian.read&lt;/code&gt; отдаёт путь, содержимое и SHA-256 байтов. &lt;code&gt;obsidian.stat&lt;/code&gt; отдаёт размер и ревизию, не передавая мегабайты текста"><code>obsidian.read</code> returns the path, the content and the SHA-256 of the bytes. <code>obsidian.stat</code> returns the size and the revision without moving text</p>
+          <p data-ru="&lt;code&gt;obsidian.read&lt;/code&gt; отдаёт путь, содержимое и SHA-256 байтов. С &lt;code&gt;content = false&lt;/code&gt; он отдаёт размер и ревизию, не передавая мегабайты текста"><code>obsidian.read</code> returns the path, the content and the SHA-256 of the bytes. With <code>content = false</code> it returns the size and the revision without moving text</p>
         </div>
         <div class="card">
           <h3 data-ru="Ссылки в обе стороны">Links, both ways</h3>
-          <p data-ru="&lt;code&gt;obsidian.links_out&lt;/code&gt; перечисляет ссылки заметки, Canvas или Base с разрешением каждой, &lt;code&gt;obsidian.links_in&lt;/code&gt; — что указывает на файл"><code>obsidian.links_out</code> lists the links of a note, Canvas or Base with each resolution, and <code>obsidian.links_in</code> lists what points at a file</p>
+          <p data-ru="&lt;code&gt;obsidian.links&lt;/code&gt; перечисляет исходящие и входящие ссылки заметки, Canvas или Base с разрешением каждой"><code>obsidian.links</code> lists the outgoing and incoming links of a note, Canvas or Base with each resolution</p>
         </div>
         <div class="card">
           <h3 data-ru="Вложения без байтов">Attachments without bytes</h3>
@@ -264,7 +264,7 @@
         <div class="card">
           <span class="num-sticker">02</span>
           <h3 data-ru="Скиллы рядом с чужими">Skills beside the agent's own</h3>
-          <p data-ru="&lt;code&gt;obsidian.skills_list&lt;/code&gt; читает каталог &lt;code&gt;.agents/skills&lt;/code&gt;. &lt;code&gt;obsidian.skill_read&lt;/code&gt; открывает &lt;code&gt;SKILL.md&lt;/code&gt; и справочные файлы внутри каталога скилла. Скиллы среды и скиллы волта не мешают друг другу"><code>obsidian.skills_list</code> reads <code>.agents/skills</code>, and <code>obsidian.skill_read</code> opens <code>SKILL.md</code> and the reference files inside the skill directory. The harness skills and the vault skills never collide</p>
+          <p data-ru="&lt;code&gt;obsidian.skills&lt;/code&gt; читает каталог &lt;code&gt;.agents/skills&lt;/code&gt; и открывает &lt;code&gt;SKILL.md&lt;/code&gt; и справочные файлы внутри каталога скилла. Скиллы среды и скиллы волта не мешают друг другу"><code>obsidian.skills</code> reads <code>.agents/skills</code> and opens <code>SKILL.md</code> and the reference files inside the skill directory. The harness skills and the vault skills never collide</p>
         </div>
         <div class="card">
           <span class="num-sticker">03</span>

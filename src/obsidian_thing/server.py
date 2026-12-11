@@ -4,11 +4,11 @@ from base64 import b64encode
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from hmac import compare_digest
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from mcp.server import MCPServer
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
-from mcp.types import CallToolResult, ImageContent, TextContent
+from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -19,16 +19,15 @@ from starlette.routing import Mount, Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.concurrency import run_in_threadpool
 
-from .agents import (DEFAULT_INSTRUCTIONS, DEFAULT_MEMORY_DIR, DEFAULT_SKILLS_DIR, Memories, MemoryDelete,
-                     MemoryWrite, Skills, delete_memory, list_memory, list_skills, read_instructions,
-                     read_memory, read_skill, write_memory, write_memory_index)
+from .agents import (DEFAULT_INSTRUCTIONS, DEFAULT_MEMORY_DIR, DEFAULT_SKILLS_DIR, MEMORY_INDEX,
+                     delete_memory, list_memory, list_skills, read_instructions, read_memory,
+                     read_skill, write_memory, write_memory_index)
 from .checker import Checker, CheckerError
 from .embedding_schedule import EmbeddingSchedule
 from .embeddings import EmbeddingError
 from .excalidraw import DEFAULT_WIDTH, render_drawing
-from .fsrs import (Change as FsrsChange, DictionaryList, DictionaryPage, History, edit_dictionary,
-                   history, list_dictionaries, read_dictionary)
-from .graph import Attachment, Backlinks, Edge
+from .fsrs import (Change as FsrsChange, edit_dictionary, history, list_dictionaries,
+                   read_dictionary)
 from .iconic import IconChanges, IconResult, set_icon
 from .index_policy import IndexPolicy
 from .index_watcher import IndexWatcher
@@ -36,7 +35,48 @@ from .metrics import Metrics
 from .rules import KNOWN_CHECKS, QUOTE_KEYS, _quote_pair
 from .search import Map, Matches, SearchIndex, Status
 from .structured_documents import BaseChange, CanvasChange
-from .vault import FileInfo, MutationResult, RenamedFile, TextFile, TrashedFile, Vault, VaultError, _parts
+from .vault import MutationResult, RenamedFile, TextFile, TrashedFile, Vault, VaultError, _parts
+
+
+_READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+_FILE_MUTATION = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True,
+                                 open_world_hint=False)
+_INDEX_LOCAL = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False,
+                               open_world_hint=False)
+_INDEX_OPEN = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False)
+
+
+class FsrsList(TypedDict):
+    op: Literal['list']
+    after: NotRequired[str]
+    limit: NotRequired[int]
+
+
+class FsrsRead(TypedDict):
+    op: Literal['read']
+    path: str
+    offset: NotRequired[int]
+    limit: NotRequired[int]
+
+
+class FsrsHistory(TypedDict):
+    op: Literal['history']
+    path: str
+    card_id: NotRequired[str | None]
+    offset: NotRequired[int]
+    limit: NotRequired[int]
+
+
+class FsrsEdit(TypedDict):
+    op: Literal['edit']
+    path: str
+    expected_revision: str
+    changes: list[FsrsChange]
+    all_warnings: NotRequired[bool]
+
+
+FsrsQuery = FsrsList | FsrsRead | FsrsHistory
+FsrsMutation = FsrsQuery | FsrsEdit
 
 
 @contextmanager
@@ -85,88 +125,79 @@ def vault_server(
     instructions = instructions or list(DEFAULT_INSTRUCTIONS)
     server = MCPServer(name, middleware=[_plugin_tools])
 
-    @server.tool(name='obsidian.allowed', description='List allowed paths relative to this vault.')
+    @server.tool(name='obsidian.allowed', description='List allowed paths relative to this vault.',
+                 annotations=_READ_ONLY)
     def allowed() -> dict[str, list[str]]:
         return {'paths': vault.allowed}
 
     @server.tool(name='obsidian.agentsmd', description=(
         'Read this vault’s instructions before your first edit. '
         'The server returns the first readable file of the configured list.'
-    ))
+    ), annotations=_READ_ONLY)
     def agentsmd() -> TextFile:
         with _tool_errors():
             return read_instructions(vault, instructions)
 
-    @server.tool(name='obsidian.skills_list', description=(
-        'List the vault skills with their names, descriptions and SKILL.md paths.'
-    ))
-    def skills_list() -> Skills:
+    @server.tool(name='obsidian.skills', description=(
+        'List vault skills or read one skill file. '
+        'Pass name to read SKILL.md of that skill. '
+        'Pass path to read another file inside the skill directory.'
+    ), annotations=_READ_ONLY)
+    def skills(name: str | None = None, path: str = 'SKILL.md') -> dict[str, Any]:
         with _tool_errors():
-            return list_skills(vault, skills_dir)
+            if name is None:
+                return cast(dict[str, Any], list_skills(vault, skills_dir))
+            return cast(dict[str, Any], read_skill(vault, skills_dir, name, path))
 
-    @server.tool(name='obsidian.skill_read', description=(
-        'Read one vault skill. Omit path to read SKILL.md. '
-        'Pass a path inside the skill directory, such as references/form.md.'
-    ))
-    def skill_read(name: str, path: str = 'SKILL.md') -> TextFile:
+    @server.tool(name='obsidian.memory', description=(
+        'List memory notes or read one note. '
+        'Pass name without the extension. '
+        'Use MEMORY.md to read the index.'
+    ), annotations=_READ_ONLY)
+    def memory(name: str | None = None) -> dict[str, Any]:
         with _tool_errors():
-            return read_skill(vault, skills_dir, name, path)
-
-    @server.tool(name='obsidian.memory_list', description=(
-        'List vault memory notes with their names, descriptions, types and revisions.'
-    ))
-    def memory_list() -> Memories:
-        with _tool_errors():
-            return list_memory(vault, memory_dir)
-
-    @server.tool(name='obsidian.memory_read', description=(
-        'Read one vault memory note. Pass its name without the extension, or MEMORY.md for the index.'
-    ))
-    def memory_read(name: str) -> TextFile:
-        with _tool_errors():
-            return read_memory(vault, memory_dir, name)
+            if name is None:
+                return cast(dict[str, Any], list_memory(vault, memory_dir))
+            return cast(dict[str, Any], read_memory(vault, memory_dir, name))
 
     if writable:
         @server.tool(name='obsidian.memory_write', description=(
-            'Call obsidian.agentsmd before your first edit. Create or replace a memory note at the revision '
-            'from obsidian.memory_read. The note needs YAML frontmatter with a description. '
-            'The server updates the line of the note in MEMORY.md.'
-        ))
-        def memory_write(name: str, content: str, expected_revision: str | None = None) -> MemoryWrite:
+            'Create or replace a memory note at the revision from obsidian.memory. '
+            'The note needs YAML frontmatter with a description. '
+            'Pass MEMORY.md as name to repair the index. '
+            'The server checks every index line before it replaces the index.'
+        ), annotations=_FILE_MUTATION)
+        def memory_write(name: str, content: str, expected_revision: str | None = None) -> dict[str, Any]:
             with _tool_errors():
-                return write_memory(vault, memory_dir, name, content, expected_revision)
+                if name == MEMORY_INDEX:
+                    return cast(dict[str, Any], write_memory_index(vault, memory_dir, content,
+                                                                   expected_revision))
+                return cast(dict[str, Any], write_memory(vault, memory_dir, name, content,
+                                                        expected_revision))
 
         @server.tool(name='obsidian.memory_delete', description=(
-            'Call obsidian.agentsmd before your first edit. Hide a memory note and remove its line from '
-            'MEMORY.md. Pass the revision from obsidian.memory_read. The hidden copy stays beside the notes.'
-        ))
-        def memory_delete(name: str, expected_revision: str) -> MemoryDelete:
+            'Hide a memory note and remove its line from MEMORY.md. '
+            'Pass the revision from obsidian.memory. '
+            'The hidden copy stays beside the notes.'
+        ), annotations=_FILE_MUTATION)
+        def memory_delete(name: str, expected_revision: str) -> dict[str, Any]:
             with _tool_errors():
-                return delete_memory(vault, memory_dir, name, expected_revision)
+                return cast(dict[str, Any], delete_memory(vault, memory_dir, name, expected_revision))
 
-        @server.tool(name='obsidian.memory_index_write', description=(
-            'Call obsidian.agentsmd before your first edit. Replace MEMORY.md as a whole. Every line must '
-            'name an existing memory note and every note needs exactly one line. Pass the revision from '
-            'obsidian.memory_read for MEMORY.md.'
-        ))
-        def memory_index_write(content: str, expected_revision: str | None = None) -> MutationResult:
-            with _tool_errors():
-                return write_memory_index(vault, memory_dir, content, expected_revision)
-
-    @server.tool(name='obsidian.read', description='Read a UTF-8 text file at a vault-relative path and return its revision.')
-    def read(path: str) -> TextFile:
+    @server.tool(name='obsidian.read', description=(
+        'Read a UTF-8 text file and return its revision. '
+        'Set content to false to read the revision and size without bytes. '
+        'That mode accepts a binary file.'
+    ), annotations=_READ_ONLY)
+    def read(path: str, content: bool = True) -> dict[str, Any]:
         with _tool_errors():
-            return vault.read(path)
-
-    @server.tool(name='obsidian.stat', description='Read the size and revision of a vault file without returning its bytes.')
-    def stat(path: str) -> FileInfo:
-        with _tool_errors():
-            return vault.stat(path)
+            return cast(dict[str, Any], vault.read(path) if content else vault.stat(path))
 
     if excalidraw:
         @server.tool(name='obsidian.excalidraw_render', description=(
-            'Render a saved Excalidraw drawing as PNG without Obsidian. Pass a vault-relative path and optional width.'
-        ))
+            'Render a saved Excalidraw drawing as PNG without Obsidian. '
+            'Pass a vault-relative path and an optional width.'
+        ), annotations=_READ_ONLY)
         def excalidraw_render(path: str, width: int = DEFAULT_WIDTH) -> CallToolResult:
             with _tool_errors():
                 png = render_drawing(vault, path, width)
@@ -176,106 +207,122 @@ def vault_server(
 
     graph = vault.graph
 
-    @server.tool(name='obsidian.links_out', description='List links from a Markdown note, Canvas or Base and show how each link resolves.')
-    def links_out(path: str) -> dict[str, list[Edge]]:
+    @server.tool(name='obsidian.links', description=(
+        'List links from a file or links that point to it. '
+        'Use direction to select outgoing, incoming or both sets. '
+        'Both adds incoming and skipped to the result.'
+    ), annotations=_READ_ONLY)
+    def links(path: str, direction: Literal['out', 'in', 'both'] = 'both') -> dict[str, Any]:
         with _tool_errors():
-            return {'links': graph.outgoing(path)}
+            if direction == 'out':
+                return {'links': graph.outgoing(path)}
+            incoming = graph.incoming(path)
+            if direction == 'in':
+                return cast(dict[str, Any], incoming)
+            return {'links': graph.outgoing(path), 'incoming': incoming['links'],
+                    'skipped': incoming['skipped']}
 
-    @server.tool(name='obsidian.links_in', description='List visible Markdown notes, canvases and bases with links to this vault file.')
-    def links_in(path: str) -> Backlinks:
-        with _tool_errors():
-            return graph.incoming(path)
-
-    @server.tool(name='obsidian.media', description='List local attachments linked from Markdown, Canvas or Bases. Return metadata, not bytes.')
-    def media(path: str) -> dict[str, list[Attachment]]:
+    @server.tool(name='obsidian.media', description=(
+        'List local attachments linked from Markdown, Canvas or Bases. '
+        'Return metadata, not bytes.'
+    ), annotations=_READ_ONLY)
+    def media(path: str) -> dict[str, Any]:
         with _tool_errors():
             return {'media': graph.media(path)}
 
     if writable:
         @server.tool(name='obsidian.write', description=(
-            'Call obsidian.agentsmd before your first edit. Create a UTF-8 file if expected_revision '
-            'is absent or null. To replace a file, pass its current revision from obsidian.read.'
-        ))
+            'Create a UTF-8 file if expected_revision is absent or null. '
+            'Pass the current revision from obsidian.read to replace a file.'
+        ), annotations=_FILE_MUTATION)
         def write(path: str, content: str, expected_revision: str | None = None,
                   all_warnings: bool = False) -> MutationResult:
             with _tool_errors():
                 return _with_limit(vault.write(path, content, expected_revision), all_warnings)
 
         @server.tool(name='obsidian.update', description=(
-            'Call obsidian.agentsmd before your first edit. Replace one exact match for old with new. '
+            'Replace one exact match for old with new. '
             'Pass the current revision from obsidian.read.'
-        ))
+        ), annotations=_FILE_MUTATION)
         def update(path: str, old: str, new: str, expected_revision: str,
                    all_warnings: bool = False) -> MutationResult:
             with _tool_errors():
                 return _with_limit(vault.update(path, old, new, expected_revision), all_warnings)
 
-    if writable and vault.canvas:
-        @server.tool(name='obsidian.canvas_edit', description=(
-            'Call obsidian.agentsmd before your first edit. Apply a batch of node and edge edits to a Canvas. '
+    if writable and (vault.canvas or vault.bases):
+        @server.tool(name='obsidian.structured_edit', description=(
+            'Apply a batch of node and edge edits to a Canvas. '
+            'Apply a batch of filter, formula or view edits to a Base. '
+            'The file extension selects the editor. '
             'Pass its current revision from obsidian.read.'
-        ))
-        def canvas_edit(path: str, expected_revision: str, changes: list[CanvasChange],
-                        all_warnings: bool = False) -> MutationResult:
+        ), annotations=_FILE_MUTATION)
+        def structured_edit(path: str, expected_revision: str,
+                            changes: list[CanvasChange | BaseChange],
+                            all_warnings: bool = False) -> MutationResult:
             with _tool_errors():
-                return _with_limit(vault.canvas_edit(path, expected_revision, changes), all_warnings)
-
-    if writable and vault.bases:
-        @server.tool(name='obsidian.base_edit', description=(
-            'Call obsidian.agentsmd before your first edit. Edit filters, formulas or views in a Base. '
-            'Pass its current revision from obsidian.read. The server does not evaluate formulas.'
-        ))
-        def base_edit(path: str, expected_revision: str, changes: list[BaseChange],
-                      all_warnings: bool = False) -> MutationResult:
-            with _tool_errors():
-                return _with_limit(vault.base_edit(path, expected_revision, changes), all_warnings)
+                if path.lower().endswith('.canvas') and vault.canvas:
+                    result = vault.canvas_edit(path, expected_revision, cast(list[CanvasChange], changes))
+                elif path.lower().endswith('.base') and vault.bases:
+                    result = vault.base_edit(path, expected_revision, cast(list[BaseChange], changes))
+                else:
+                    raise VaultError('The path must name an enabled Canvas or Base')
+                return _with_limit(result, all_warnings)
 
     if fsrs_dictionary:
-        @server.tool(name='obsidian.fsrs_list', description='List accessible FSRS Vocabulary dictionaries.')
-        def fsrs_list(after: str = '', limit: int = 50) -> DictionaryList:
-            with _tool_errors():
-                return list_dictionaries(vault, after, limit)
+        def _fsrs(request: dict[str, Any]) -> Any:
+            op = request['op']
+            if op == 'list':
+                return list_dictionaries(vault, request.get('after', ''), request.get('limit', 50))
+            if op == 'read':
+                return read_dictionary(vault, request['path'], request.get('offset', 0),
+                                       request.get('limit', 50))
+            if op == 'history':
+                return history(vault, request['path'], request.get('card_id'),
+                               request.get('offset', 0), request.get('limit', 200))
+            if not writable:
+                raise VaultError('The vault is read-only')
+            return _with_limit(edit_dictionary(vault, request['path'], request['expected_revision'],
+                                               request['changes']),
+                               request.get('all_warnings', False))
 
-        @server.tool(name='obsidian.fsrs_read', description='Read dictionary entries and their FSRS state. Row numbers start at zero.')
-        def fsrs_read(path: str, offset: int = 0, limit: int = 50) -> DictionaryPage:
-            with _tool_errors():
-                return read_dictionary(vault, path, offset, limit)
-
-        @server.tool(name='obsidian.fsrs_history', description='Read recorded review grades for cards in one dictionary.')
-        def fsrs_history(path: str, card_id: str | None = None, offset: int = 0, limit: int = 200) -> History:
-            with _tool_errors():
-                return history(vault, path, card_id, offset, limit)
-
+        description = (
+            'Read FSRS Vocabulary dictionaries, cards or review history. '
+            'Pass one request with an op. '
+            'Create, update or delete rows with the edit op on a writable vault.'
+        )
         if writable:
-            @server.tool(name='obsidian.fsrs_edit', description=(
-                'Call obsidian.agentsmd before your first edit. Create, update or delete dictionary rows in order. '
-                'Use the revision from obsidian.fsrs_read. Do not pass schedule columns.'
-            ))
-            def fsrs_edit(path: str, expected_revision: str, changes: list[FsrsChange],
-                          all_warnings: bool = False) -> MutationResult:
+            @server.tool(name='obsidian.fsrs', description=description, annotations=_FILE_MUTATION)
+            def fsrs_writable(request: FsrsMutation) -> dict[str, Any]:
                 with _tool_errors():
-                    return _with_limit(edit_dictionary(vault, path, expected_revision, changes), all_warnings)
+                    return _fsrs(cast(dict[str, Any], request))
+        else:
+            @server.tool(name='obsidian.fsrs', description=description, annotations=_READ_ONLY)
+            def fsrs_read_only(request: FsrsQuery) -> dict[str, Any]:
+                with _tool_errors():
+                    return _fsrs(cast(dict[str, Any], request))
 
     if writable and iconic_offline:
-        @server.tool(name='obsidian.iconic_set', description='Set or clear the icon or color of an existing file. Call obsidian.agentsmd before your first edit.')
+        @server.tool(name='obsidian.iconic_set', description=(
+            'Set or clear the icon or color of an existing file.'
+        ), annotations=_FILE_MUTATION)
         def iconic_set(path: str, changes: IconChanges) -> IconResult:
             with _tool_errors():
                 return set_icon(vault, path, changes)
 
     if writable:
         @server.tool(name='obsidian.rename', description=(
-            'Call obsidian.agentsmd before your first edit. Rename a file in its directory and update visible links. '
-            'Pass the current revision from obsidian.read or obsidian.stat.'
-        ))
+            'Rename a file in its directory and update visible links. '
+            'Pass the current revision from obsidian.read.'
+        ), annotations=_FILE_MUTATION)
         def rename(path: str, new_name: str, expected_revision: str) -> RenamedFile:
             with _tool_errors():
                 return vault.rename(path, new_name, expected_revision)
 
     if writable and trash_dir is not None:
         @server.tool(name='obsidian.delete', description=(
-            'Call obsidian.agentsmd before your first edit. Move an unreferenced file to the configured trash. '
-            'Pass the current revision from obsidian.read or obsidian.stat.'
-        ))
+            'Move an unreferenced file to the configured trash. '
+            'Pass the current revision from obsidian.read.'
+        ), annotations=_FILE_MUTATION)
         def delete(path: str, expected_revision: str) -> TrashedFile:
             with _tool_errors():
                 return vault.delete(path, expected_revision, trash_dir)
@@ -287,7 +334,7 @@ def vault_server(
             'Index one Markdown (.md) or plain text (.txt) file.'
             + (' Index an attachment if its MIME type is enabled. '
                'The embedding scope applies. This tool can call the provider.' if vectors else '')
-        ))
+        ), annotations=_INDEX_OPEN if vectors else _INDEX_LOCAL)
         def index(path: str) -> dict[str, str | int]:
             with _tool_errors():
                 return search.index(path)
@@ -296,10 +343,10 @@ def vault_server(
             'Search current Markdown and plain text files in the full-text index.'
             + (' Include vector results from the embedding scope. '
                'If the provider fails, return text matches and set vector_unavailable.' if vectors else '')
-        ))
-        def query(text: str, limit: int = 10) -> Matches:
+        ), annotations=_INDEX_OPEN if vectors else _READ_ONLY)
+        def query(text: str, limit: int = 10) -> dict[str, Any]:
             with _tool_errors():
-                return search.query(text, limit)
+                return cast(dict[str, Any], search.query(text, limit))
 
         @server.tool(name='obsidian.find', description=(
             'Find indexed Markdown notes that match all filters. '
@@ -307,7 +354,7 @@ def vault_server(
             'Tags match descendants. Aliases match full values without regard to case. '
             'Set alias_property to look up aliases in a different YAML property. '
             'Use null to check for a property without a value filter.'
-        ))
+        ), annotations=_READ_ONLY)
         def find(tags: list[str] | None = None, aliases: list[str] | None = None,
                  properties: dict[str, str | None] | None = None, alias_property: str = 'aliases',
                  filename_regex: str | None = None, limit: int = 10) -> dict[str, list[str]]:
@@ -319,7 +366,7 @@ def vault_server(
             'Report index coverage, the pending embedding queue, the last full scan, the embedding model '
             'profile, and recorded costs by period and by day. Omit embeddings and costs when this vault '
             'has no embedding profile.'
-        ))
+        ), annotations=_READ_ONLY)
         def status() -> Status:
             with _tool_errors():
                 return search.status()
@@ -329,7 +376,7 @@ def vault_server(
                 'Find indexed neighbors of a text file or an enabled attachment. '
                 'Index its current revision if needed. Select a Markdown section with its one-based line number. '
                 'Filter results by vault-relative paths, MIME types, or outgoing links.'
-            ))
+            ), annotations=_INDEX_OPEN)
             def related(path: str, limit: int = 10, min_score: float | None = None, section_line: int | None = None,
                         include_paths: list[str] | None = None, mime_types: list[str] | None = None,
                         exclude_linked: bool = False) -> Matches:
@@ -341,7 +388,7 @@ def vault_server(
                 'Draw a text file or an enabled attachment and its nearest indexed neighbours on two axes. '
                 'Rank the neighbours by their vectors, not by the drawn coordinates. '
                 'Filter results by vault-relative paths, MIME types, or outgoing links.'
-            ))
+            ), annotations=_INDEX_OPEN)
             def layout(path: str, limit: int = 10, min_score: float | None = None,
                        section_line: int | None = None, include_paths: list[str] | None = None,
                        mime_types: list[str] | None = None, exclude_linked: bool = False) -> Map:

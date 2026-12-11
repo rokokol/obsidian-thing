@@ -4,8 +4,10 @@ Pass a vault-relative `path` to each tool. The tools use the selected vault and 
 
 | Tool | Result |
 | --- | --- |
-| `obsidian.links_out` | `links`: each link in a Markdown note, Canvas or Base, with its target and status |
-| `obsidian.links_in` | `links`: occurrences that point to the requested file. `skipped`: visible documents that the server could not inspect |
+| `obsidian.links` with `direction = "out"` | `links`: each link in a Markdown note, Canvas or Base, with its target and status |
+| `obsidian.links` with `direction = "in"` | `links`: occurrences that point to the requested file. `skipped`: visible documents that the server could not inspect |
+
+The default `direction = "both"` returns `links` from the file, `incoming` occurrences and `skipped`
 | `obsidian.media` | `media`: one entry per local attachment, with `path`, `mime_type`, `size_bytes` and the links to it |
 
 Each link has `source`, `raw`, `target`, `anchor`, `embed`, `syntax`, `origin`, `status` and `resolved`. The `resolved` list contains vault paths, not URLs. `media` includes non-Markdown files such as images, audio and PDFs. It guesses MIME types from file names and never returns file bytes
@@ -35,7 +37,7 @@ Bases contribute literal file references in `link()`, `file()`, `image()` and `.
 
 ## Delete or rename files
 
-Both operations require a writable vault and `expected_revision`. Get the revision of a text file from `obsidian.read`. Use `obsidian.stat` for any file. It returns `path`, `revision` and `size_bytes`, not the file bytes
+Both operations require a writable vault and `expected_revision`. Get the revision of a text file from `obsidian.read`. Use `content = false` in that tool for any file. It returns `path`, `revision` and `size_bytes`, not the file bytes
 
 - `obsidian.delete(path, expected_revision)` refuses if links from other visible documents would lose their file target. A self-link is removed with the note. A Media Gallery folder selector does not link to an individual member. The tool needs a configured trash directory
 - `obsidian.rename(path, new_name, expected_revision)` keeps the directory and file extension. It does not overwrite an existing file. It updates links to the old name and returns the new revision and a list of changed documents. It refuses if a link cannot be edited safely or if the new name would change other link targets or anchors

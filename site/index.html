@@ -105,7 +105,7 @@
             <li><span class="tool-name">obsidian.query</span><span class="tool-ms">14 ms</span></li>
             <li class="hit">Notes/Search.md § <span class="sub" data-ru="Переиндексация">Reindexing</span><span class="score">0.78</span></li>
             <li class="hit">Notes/State dir.md § <span class="sub" data-ru="Покрытие">Coverage</span><span class="score">0.64</span></li>
-            <li><span class="tool-name">obsidian.stat</span><span class="tool-ms">1 ms</span></li>
+            <li><span class="tool-name">obsidian.read</span><span class="tool-ms">1 ms</span></li>
             <li class="hit">Notes/Search.md <b>4 KiB</b></li>
           </ul>
           <div class="meter" aria-hidden="true"><span style="width:92%"></span></div>
@@ -170,7 +170,7 @@
         <a class="card" href="./tools.html#reading">
           <span class="sticker" data-ru="чтение">reading</span>
           <h3 data-ru="Файл, ревизия и связи">A file, its revision and its links</h3>
-          <p data-ru="&lt;code&gt;obsidian.read&lt;/code&gt; отдаёт текст и SHA-256 содержимого, &lt;code&gt;obsidian.stat&lt;/code&gt; — размер и ревизию без байтов. Ссылки, обратные ссылки и вложения считает отдельный граф, без Obsidian"><code>obsidian.read</code> returns the text and its SHA-256, and <code>obsidian.stat</code> returns the size and the revision without the bytes. A separate graph counts links, backlinks and attachments, without Obsidian</p>
+          <p data-ru="&lt;code&gt;obsidian.read&lt;/code&gt; отдаёт текст и SHA-256 содержимого, &lt;code&gt;content = false&lt;/code&gt; — размер и ревизию без байтов. Ссылки, обратные ссылки и вложения считает отдельный граф, без Obsidian"><code>obsidian.read</code> returns the text and its SHA-256, and <code>content = false</code> returns the size and the revision without the bytes. A separate graph counts links, backlinks and attachments, without Obsidian</p>
           <ul>
             <li data-ru="Canvas и Base читаются как документы">Canvas and Base read as documents</li>
             <li data-ru="Разрешение ссылок с якорями и неоднозначностью">Link resolution with anchors and ambiguity</li>
@@ -230,13 +230,13 @@
             <li class="step">
               <div>
                 <h3 data-ru="Скиллы волта читаются по имени">The vault's skills, read by name</h3>
-                <p data-ru="&lt;code&gt;obsidian.skills_list&lt;/code&gt; перечисляет каталог &lt;code&gt;.agents/skills&lt;/code&gt; с именами, описаниями и путями к &lt;code&gt;SKILL.md&lt;/code&gt;. &lt;code&gt;obsidian.skill_read&lt;/code&gt; читает сам скилл и его справочные файлы"><code>obsidian.skills_list</code> lists <code>.agents/skills</code> with each name, description and <code>SKILL.md</code> path. <code>obsidian.skill_read</code> reads the skill and its reference files</p>
+                <p data-ru="&lt;code&gt;obsidian.skills&lt;/code&gt; перечисляет каталог &lt;code&gt;.agents/skills&lt;/code&gt; с именами, описаниями и путями к &lt;code&gt;SKILL.md&lt;/code&gt;. С &lt;code&gt;name&lt;/code&gt; он читает сам скилл и его справочные файлы"><code>obsidian.skills</code> lists <code>.agents/skills</code> with each name, description and <code>SKILL.md</code> path. Pass <code>name</code> to read the skill and its reference files</p>
               </div>
             </li>
             <li class="step">
               <div>
                 <h3 data-ru="Память переживает сессию">Memory outlives the session</h3>
-                <p data-ru="&lt;code&gt;obsidian.memory_read&lt;/code&gt; и &lt;code&gt;memory_list&lt;/code&gt; читают заметки в &lt;code&gt;.agents/memory&lt;/code&gt;. &lt;code&gt;memory_write&lt;/code&gt; пишет заметку и её строку в &lt;code&gt;MEMORY.md&lt;/code&gt;, и только в волте, где включена запись"><code>obsidian.memory_read</code> and <code>memory_list</code> read the notes in <code>.agents/memory</code>, and <code>memory_write</code> writes a note and its line in <code>MEMORY.md</code>, in a writable vault only</p>
+                <p data-ru="&lt;code&gt;obsidian.memory&lt;/code&gt; читает заметки в &lt;code&gt;.agents/memory&lt;/code&gt;. &lt;code&gt;obsidian.memory_write&lt;/code&gt; пишет заметку и её строку в &lt;code&gt;MEMORY.md&lt;/code&gt;, и только в волте, где включена запись"><code>obsidian.memory</code> reads the notes in <code>.agents/memory</code>, and <code>obsidian.memory_write</code> writes a note and its line in <code>MEMORY.md</code>, in a writable vault only</p>
               </div>
             </li>
           </ol>
@@ -248,11 +248,11 @@
             <ul class="calls">
               <li><span class="tool-name">obsidian.agentsmd</span><span class="tool-ms">2 ms</span></li>
               <li class="hit">AGENTS.md <span class="sub" data-ru="2,4 КиБ">2.4 KiB</span><span class="score">rv 91ac</span></li>
-              <li><span class="tool-name">obsidian.skills_list</span><span class="tool-ms">3 ms</span></li>
+              <li><span class="tool-name">obsidian.skills</span><span class="tool-ms">3 ms</span></li>
               <li class="hit">6 <span class="sub" data-ru="скиллов">skills</span><span class="score">.agents/skills</span></li>
-              <li><span class="tool-name">obsidian.skill_read</span><span class="tool-ms">2 ms</span></li>
+              <li><span class="tool-name">obsidian.skills</span><span class="tool-ms">2 ms</span></li>
               <li class="hit">vault-rules <span class="sub">SKILL.md</span><span class="score">rv 4d02</span></li>
-              <li><span class="tool-name">obsidian.memory_read</span><span class="tool-ms">1 ms</span></li>
+              <li><span class="tool-name">obsidian.memory</span><span class="tool-ms">1 ms</span></li>
               <li class="hit">weekly-review <span class="sub" data-ru="тип: project">type: project</span><span class="score">rv 7c11</span></li>
             </ul>
             <p class="muted" data-ru="Так скилл из волта встаёт рядом со скиллами, которые агент уже несёт. Свои скиллы загружает среда, правила волта приходят вместе с волтом. Ни те ни другие не ходят через allowlist файлов">So a skill in the vault stands beside the skills the agent already carries: the harness loads its own, the vault's rules arrive with the vault, and neither reaches through the file allowlist</p>

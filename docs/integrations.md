@@ -15,7 +15,7 @@ A disabled integration does not scan or rewrite its references. The text tools s
 
 ## Obsidian settings
 
-`read_obsidian` defaults to `true`. It permits `obsidian.read` and `obsidian.stat` on explicit paths under `.obsidian/`. Other hidden paths and symlinks remain inaccessible. The graph and search do not scan `.obsidian`. The general write tools cannot change it. The [agent tools](agents.md) read the configured directories under `.agents/` by name and never open them through `obsidian.read`
+`read_obsidian` defaults to `true`. It permits `obsidian.read` on explicit paths under `.obsidian/`. Other hidden paths and symlinks remain inaccessible. The graph and search do not scan `.obsidian`. The general write tools cannot change it. The [agent tools](agents.md) read the configured directories under `.agents/` by name and never open them through `obsidian.read`
 
 Plugin settings can contain credentials. Any client with the vault token can read these settings when `read_obsidian` is on. Set it to `false` if the client must not have that access. Some integrations require it to be on
 
@@ -41,10 +41,12 @@ Enable `fsrs_dictionary` and keep `read_obsidian` on. The server reads Markdown 
 
 | Tool | Result |
 | --- | --- |
-| `obsidian.fsrs_list` | List dictionary paths, revisions, content columns, row counts and mute flags. Use `next_after` for the next page |
-| `obsidian.fsrs_read` | Read content and schedule state by `path`, `offset` and `limit`. Includes stability, difficulty, due date, last review and recall estimate |
-| `obsidian.fsrs_history` | Read timestamped ratings for current cards in one dictionary. Filter by `card_id` if needed. Use `next_offset` for the next page |
-| `obsidian.fsrs_edit` | Apply row changes in order at the revision from `fsrs_read`. This tool requires a writable vault |
+| `obsidian.fsrs` with `op: list` | List dictionary paths, revisions, content columns, row counts and mute flags. Use `next_after` for the next page |
+| `obsidian.fsrs` with `op: read` | Read content and schedule state by `path`, `offset` and `limit`. Includes stability, difficulty, due date, last review and recall estimate |
+| `obsidian.fsrs` with `op: history` | Read timestamped ratings for current cards in one dictionary. Filter by `card_id` if needed. Use `next_offset` for the next page |
+| `obsidian.fsrs` with `op: edit` | Apply row changes in order at the revision from `op: read`. This tool requires a writable vault |
+
+Pass the `op` and its fields as one `request` object. The server validates the fields of the selected `op` before it runs the call
 
 Each dictionary uses the `fsrs-vocabulary` property and a `Words` table. The editor requires unique, nonempty column names and rejects surplus cells. It preserves text outside the table and rows that do not change
 

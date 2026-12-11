@@ -2,14 +2,15 @@
 
 Every vault serves its own endpoint, and the tools differ by what that vault allows. A read-only vault offers no write tool at all. A vault without a state directory offers no index tool. The client sees only the tools that its vault can run
 
+Each tool declares MCP annotations. `readOnlyHint` says whether the call changes its environment. `destructiveHint` marks calls that can overwrite or remove vault data. `idempotentHint` marks safe retries of file mutations. The server sets `openWorldHint = false` for local tools. It leaves the default for calls that may reach an embedding provider. Clients must treat hints as untrusted
+
 | Appears when | Tools |
 | --- | --- |
-| Always | `allowed`, `agentsmd`, `skills_list`, `skill_read`, `memory_list`, `memory_read`, `read`, `stat`, `links_out`, `links_in`, `media` |
-| `writable = true` | `memory_write`, `memory_delete`, `memory_index_write`, `write`, `update`, `rename` |
+| Always | `allowed`, `agentsmd`, `skills`, `memory`, `read`, `links`, `media` |
+| `writable = true` | `memory_write`, `memory_delete`, `write`, `update`, `rename` |
 | `writable = true` and `trash_dir` | `delete` |
-| `writable = true` and the Canvas integration | `canvas_edit` |
-| `writable = true` and the Base integration | `base_edit` |
-| The FSRS Vocabulary integration | `fsrs_list`, `fsrs_read`, `fsrs_history`, and `fsrs_edit` on a writable vault |
+| `writable = true` and Canvas or Bases | `structured_edit` |
+| The FSRS Vocabulary integration | `fsrs` |
 | `writable = true` and the Iconic integration | `iconic_set` |
 | The Excalidraw integration | `excalidraw_render` |
 | A state directory | `index`, `query`, `find`, `status` |
@@ -23,29 +24,24 @@ Every tool name starts with `obsidian.`. Each one applies the vault allowlist, a
 | --- | --- | --- |
 | `obsidian.allowed` | none | `paths`: the allowed paths, relative to the vault root, with `.` for the whole vault |
 | `obsidian.agentsmd` | none | The first readable file of the configured instruction list, as `path`, `content` and `revision` |
-| `obsidian.skills_list` | none | The vault skills with their names, descriptions and `SKILL.md` paths |
-| `obsidian.skill_read` | `name`, `path = "SKILL.md"` | One file of a skill. `path` stays inside the skill directory |
-| `obsidian.memory_list` | none | The memory notes with their names, descriptions, types and revisions |
-| `obsidian.memory_read` | `name` | One memory note without its extension, or `MEMORY.md` for the index |
-| `obsidian.memory_write` | `name`, `content`, `expected_revision = null` | The new revision and path, and the updated line of the note in `MEMORY.md` |
-| `obsidian.memory_delete` | `name`, `expected_revision` | `path`, `revision`, `trash`, and `index_revision` after the line leaves `MEMORY.md` |
-| `obsidian.memory_index_write` | `content`, `expected_revision = null` | The new revision of `MEMORY.md` |
+| `obsidian.skills` | `name = null`, `path = "SKILL.md"` | The vault skills with their names, descriptions and `SKILL.md` paths, or one file of a named skill |
+| `obsidian.memory` | `name = null` | The memory notes with their names, descriptions, types and revisions, or one note by name |
 
-The agent paths come from the `agents` table. See [vault instructions, skills and memory](agents.md). `obsidian.memory_write` needs frontmatter that carries a description
+The agent paths come from the `agents` table. See [vault instructions, skills and memory](agents.md). Read `obsidian.agentsmd` before the first edit of a session. The server does not enforce that call
 
-`obsidian.memory_delete` hides a note rather than destroying it: the copy stays in the agent trash beside the notes, and the line leaves the index in the same call. `obsidian.memory_index_write` replaces the whole index and checks it first: a line that names no note, a note with no line and a note named twice each refuse the write, so the index cannot drift from the directory
+`obsidian.skills` reads `SKILL.md` when `name` is set and `path` is omitted. A `path` other than `SKILL.md` stays inside the skill directory. `obsidian.memory` reads `MEMORY.md` when `name` is `MEMORY.md`
 
 ## Reading
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `obsidian.read` | `path` | `path`, `content` and `revision` of a UTF-8 file |
-| `obsidian.stat` | `path` | `path`, `revision` and `size_bytes`, without the bytes |
-| `obsidian.links_out` | `path` | `links`: each link in a Markdown note, Canvas or Base, with its target and status |
-| `obsidian.links_in` | `path` | `links`: the occurrences that point to the file, and `skipped`: the visible documents the server could not inspect |
+| `obsidian.read` | `path`, `content = true` | `path`, `content` and `revision` of a UTF-8 file, or `path`, `revision` and `size_bytes` when `content` is false |
+| `obsidian.links` | `path`, `direction = "both"` | `links` from the file, or `links` and `skipped` that point to it |
 | `obsidian.media` | `path` | `media`: the local attachments that the document links, with `path`, `mime_type` and `size_bytes` |
 
-A revision is the SHA-256 of the file bytes. The read limit is 1 MiB for a text file, and a non-UTF-8 file or one that holds a NUL byte is refused. See [links and attachments](graph.md) for the fields of a link and the meaning of each status
+A revision is the SHA-256 of the file bytes. The read limit is 1 MiB for a text file, and a non-UTF-8 file or one that holds a NUL byte is refused. Set `content = false` to read the revision and size of a binary file without its bytes
+
+`direction = "out"` returns `links` from the file. `direction = "in"` returns the occurrences in `links` and the unreadable documents in `skipped`. `direction = "both"` returns `links` from the file, `incoming` occurrences and `skipped`. See [links and attachments](graph.md) for the fields of a link and the meaning of each status
 
 ## Writing
 
@@ -57,17 +53,25 @@ Every write tool checks the revision first and replaces the file atomically. Run
 | `obsidian.update` | `path`, `old`, `new`, `expected_revision`, `all_warnings = false` | The same result, after one exact replacement |
 | `obsidian.rename` | `path`, `new_name`, `expected_revision` | `path` of the new name, `previous_path`, `revision`, and `updated`: the documents whose links changed, each with its revision |
 | `obsidian.delete` | `path`, `expected_revision` | `path`, `revision` and `trash_id` |
+| `obsidian.memory_write` | `name`, `content`, `expected_revision = null` | The new revision and path, with `index_revision` when the server updates `MEMORY.md` |
+| `obsidian.memory_delete` | `name`, `expected_revision` | `path`, `revision`, `trash`, and `index_revision` after the line leaves `MEMORY.md` |
 
 - **`write`** creates a file when `expected_revision` is absent or null. It refuses an existing path, so a replacement always names the revision that `obsidian.read` returned
 - **`update`** replaces the one place where `old` occurs. The fragment must occur exactly once, and two overlapping matches refuse the edit
 - **`rename`** keeps the directory and the file extension, and refuses an existing name. It updates the visible links to the old name. It refuses when a link cannot change safely, and it runs the write rules on every document it is about to change
 - **`delete`** needs a configured trash directory. It refuses when a visible document would lose the target of a link, and it refuses a path that the allowlist names directly
+- **`memory_write`** updates the line of the note in `MEMORY.md`. Pass `name = "MEMORY.md"` to replace the index as a whole. The server checks the index before that write
+- **`memory_delete`** hides a note rather than destroying it: the copy stays in the agent trash beside the notes, and the line leaves the index in the same call
+
+`obsidian.memory_write` needs frontmatter that carries a description for a note. It refuses an index when a line names no note, when a note has no line, or when a note is named twice. Use it to reorder the index or to repair it after a note was removed with the file tools
 
 A write also refuses when it would produce an invalid Canvas, Base or YAML frontmatter, when a configured rule reports an error, and when the checker rejects the change. The reply carries at most ten warnings unless you pass `all_warnings = true`. See [Markdown rules](vault-rules.md), [write checker](checker.md) and [structured edits](structured-edits.md)
 
 ## Structured edits
 
-`obsidian.canvas_edit(path, expected_revision, changes, all_warnings = false)` applies a batch in order and validates the final document. One failed step leaves the file unchanged
+`obsidian.structured_edit(path, expected_revision, changes, all_warnings = false)` applies a batch in order and validates the final document. One failed step leaves the file unchanged. The file extension selects the editor
+
+A `.canvas` path takes these operations:
 
 | `op` | Fields | Effect |
 | --- | --- | --- |
@@ -76,7 +80,7 @@ A write also refuses when it would produce an invalid Canvas, Base or YAML front
 | `remove_node` | `id` | Remove the node, with its edges in the same batch |
 | `remove_edge` | `id` | Remove the edge |
 
-`obsidian.base_edit(path, expected_revision, changes, all_warnings = false)` edits filters, formulas and views. It does not evaluate a formula
+A `.base` path takes these operations. The server does not evaluate a formula
 
 | `op` | Fields | Effect |
 | --- | --- | --- |
@@ -86,6 +90,8 @@ A write also refuses when it would produce an invalid Canvas, Base or YAML front
 | `put_view` | `name`, `fields` | Add a view, or update the named fields of an existing view |
 | `remove_view` | `name` | Delete a view |
 
+The tool appears when `writable = true` and at least one of Canvas or Bases is enabled. A path of a disabled editor is refused
+
 ## Vault integrations
 
 Each tool below needs its integration switch, and a writable vault where it changes a file. See [vault integrations](integrations.md)
@@ -93,13 +99,19 @@ Each tool below needs its integration switch, and a writable vault where it chan
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `obsidian.iconic_set` | `path`, `changes` | `path`, `icon` and `color` after the change. `changes` holds `icon`, `color` or both, and null clears a value |
-| `obsidian.fsrs_list` | `after = ""`, `limit = 50` | `dictionaries` after a path, with their columns and card counts, `skipped` and `next_after` |
-| `obsidian.fsrs_read` | `path`, `offset = 0`, `limit = 50` | `cards` with their cells, FSRS state and review count. Rows start at zero. `next_offset` follows the page |
-| `obsidian.fsrs_history` | `path`, `card_id = null`, `offset = 0`, `limit = 200` | `reviews` with grade and prior state for one card or the whole dictionary, and `ignored_lines` |
-| `obsidian.fsrs_edit` | `path`, `expected_revision`, `changes`, `all_warnings = false` | The document after `create`, `update` or `delete` rows, applied in order |
+| `obsidian.fsrs` | `request` | One of the four results below, selected by `request.op` |
 | `obsidian.excalidraw_render` | `path`, `width = 1600` | A PNG image of a saved drawing, without Obsidian |
 
-`obsidian.fsrs_edit` takes a row index for `update` and `delete`, and `cells` for `create` and `update`. It does not accept the schedule columns. Get the revision from `obsidian.fsrs_read`
+`obsidian.fsrs` takes one `request` object. The schema of `request` requires the fields of the selected `op`
+
+| `op` | Fields | Result |
+| --- | --- | --- |
+| `list` | `after = ""`, `limit = 50` | `dictionaries` after a path, with their columns and card counts, `skipped` and `next_after` |
+| `read` | `path`, `offset = 0`, `limit = 50` | `cards` with their cells, FSRS state and review count. Rows start at zero. `next_offset` follows the page |
+| `history` | `path`, `card_id = null`, `offset = 0`, `limit = 200` | `reviews` with grade and prior state for one card or the whole dictionary, and `ignored_lines` |
+| `edit` | `path`, `expected_revision`, `changes`, `all_warnings = false` | The document after `create`, `update` or `delete` rows, applied in order |
+
+The `edit` op needs a writable vault. It takes a row index for `update` and `delete`, and `cells` for `create` and `update`. It does not accept the schedule columns. Get the revision from the `read` op
 
 ## Search
 
@@ -113,6 +125,8 @@ The index tools need a state directory. The vector tools need an embedding profi
 | `obsidian.status` | none | Index coverage, the embedding queue, the last full scan, the model profile and recorded costs |
 | `obsidian.related` | `path`, `limit = 10`, `min_score = null`, `section_line = null`, `include_paths = null`, `mime_types = null`, `exclude_linked = false` | The nearest indexed neighbours, one entry per file, each with its best score and location |
 | `obsidian.map` | The arguments of `related` | The same files in the same rank order, with coordinates on two axes |
+
+`obsidian.index`, `obsidian.query`, `obsidian.related` and `obsidian.map` can write index state. With an embedding profile they can also call the provider. Their annotations report that state
 
 `obsidian.map` is a plugin-only tool. The server hides it from `tools/list` and refuses it unless the client sends the header `X-Obsidian-Thing-Client: plugin`. The header selects the client interface. It does not replace the bearer token or change vault permissions
 

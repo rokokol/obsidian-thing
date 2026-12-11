@@ -40,7 +40,7 @@ The table name is the vault ID, which is the last part of the endpoint `/vaults/
 | `allowed` | required | The vault-relative paths that this vault serves. `.` allows the whole vault |
 | `token_env` | required | The environment variable that holds this vault's bearer token |
 | `writable` | `false` | Offer the write tools and the tools of a writable integration |
-| `read_obsidian` | `true` | Permit `obsidian.read` and `obsidian.stat` on explicit paths under `.obsidian/` |
+| `read_obsidian` | `true` | Permit `obsidian.read` on explicit paths under `.obsidian/` |
 | `protect_frontmatter` | `false` | Refuse a Markdown write that makes valid YAML frontmatter invalid. Needs `writable` |
 | `trash_dir` | absent | A private directory for `obsidian.delete`. Needs `writable` |
 

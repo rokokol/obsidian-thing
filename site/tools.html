@@ -81,10 +81,10 @@
       </div>
 
       <div class="filters" data-filter-set role="group" aria-label="Filter tools" data-ru-aria-label="Фильтр инструментов">
-        <button class="button" type="button" data-filter="all" aria-pressed="true" data-ru="Все 32">All 32</button>
-        <button class="button" type="button" data-filter="always" aria-pressed="false" data-ru="Всегда 11">Always 11</button>
-        <button class="button" type="button" data-filter="writable" aria-pressed="false" data-ru="Запись 7">Writing 7</button>
-        <button class="button" type="button" data-filter="integrations" aria-pressed="false" data-ru="Интеграции 8">Integrations 8</button>
+        <button class="button" type="button" data-filter="all" aria-pressed="true" data-ru="Все 23">All 23</button>
+        <button class="button" type="button" data-filter="always" aria-pressed="false" data-ru="Всегда 7">Always 7</button>
+        <button class="button" type="button" data-filter="writable" aria-pressed="false" data-ru="Запись 6">Writing 6</button>
+        <button class="button" type="button" data-filter="integrations" aria-pressed="false" data-ru="Интеграции 4">Integrations 4</button>
         <button class="button" type="button" data-filter="search" aria-pressed="false" data-ru="Поиск 6">Search 6</button>
       </div>
 
@@ -95,7 +95,7 @@
 
       <div class="tool-group" data-group-table>
         <h2 data-ru="Всегда">Always</h2>
-        <p data-ru="Эти одиннадцать есть в любом волте. Каждый применяет allowlist, отказывает скрытым путям и симлинкам">These eleven exist in every vault. Each one applies the allowlist and refuses hidden paths and symbolic links</p>
+        <p data-ru="Эти семь есть в любом волте. Каждый применяет allowlist, отказывает скрытым путям и симлинкам">These seven exist in every vault. Each one applies the allowlist and refuses hidden paths and symbolic links</p>
         <div class="table-wrap">
           <table>
             <caption data-ru="Инструменты чтения и инструкций">Reading and instruction tools</caption>
@@ -109,14 +109,10 @@
             <tbody>
               <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.allowed</code></th><td data-ru="нет">&mdash;</td><td data-ru="Разрешённые пути относительно корня волта">The allowed paths of the vault</td></tr>
               <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.agentsmd</code></th><td data-ru="нет">&mdash;</td><td data-ru="Первый читаемый файл инструкций, с ревизией">The first readable instruction file, with its revision</td></tr>
-              <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.skills_list</code></th><td data-ru="нет">&mdash;</td><td data-ru="Имя, описание и путь &lt;code&gt;SKILL.md&lt;/code&gt; каждого скилла">The name, description and SKILL.md path of each skill</td></tr>
-              <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.skill_read</code></th><td><code>name</code>, <code>path</code></td><td data-ru="Файл скилла. &lt;code&gt;path&lt;/code&gt; по умолчанию &lt;code&gt;SKILL.md&lt;/code&gt;">A file of the skill. <code>path</code> is <code>SKILL.md</code> by default</td></tr>
-              <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.memory_list</code></th><td data-ru="нет">&mdash;</td><td data-ru="Заметки памяти с типом и ревизией">The memory notes with their type and revision</td></tr>
-              <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.memory_read</code></th><td><code>name</code></td><td data-ru="Одна заметка памяти или &lt;code&gt;MEMORY.md&lt;/code&gt;">One memory note, or <code>MEMORY.md</code></td></tr>
-              <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.read</code></th><td><code>path</code></td><td data-ru="Путь, содержимое и SHA-256 байтов">The path, the content and the SHA-256 of the bytes</td></tr>
-              <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.stat</code></th><td><code>path</code></td><td data-ru="Ревизия и размер без содержимого">The revision and the size, without the content</td></tr>
-              <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.links_out</code></th><td><code>path</code></td><td data-ru="Ссылки с целью, якорем и статусом">The links with their target, anchor and status</td></tr>
-              <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.links_in</code></th><td><code>path</code></td><td data-ru="Обратные ссылки и пропущенные документы">The backlinks, and the documents it could not inspect</td></tr>
+              <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.skills</code></th><td><code>name</code>, <code>path</code></td><td data-ru="Список скиллов или один файл скилла">The skill list, or one file of a skill</td></tr>
+              <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.memory</code></th><td><code>name</code></td><td data-ru="Список заметок памяти или одна заметка">The memory note list, or one note</td></tr>
+              <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.read</code></th><td><code>path</code>, <code>content</code></td><td data-ru="Текст и ревизия, либо только ревизия и размер">Text and revision, or only revision and size</td></tr>
+              <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.links</code></th><td><code>path</code>, <code>direction</code></td><td data-ru="Исходящие, входящие или оба набора ссылок">Outgoing, incoming, or both sets of links</td></tr>
               <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.media</code></th><td><code>path</code></td><td data-ru="Вложения: путь, тип, размер. Не байты">The attachments: path, type, size. Never the bytes</td></tr>
             </tbody>
           </table>
@@ -125,7 +121,7 @@
 
       <div class="tool-group" data-group-table>
         <h2 data-ru="Запись">Writing</h2>
-        <p data-ru="Семь инструментов волта с &lt;code&gt;writable = true&lt;/code&gt;. &lt;code&gt;delete&lt;/code&gt; появляется, когда задана корзина. &lt;code&gt;memory_delete&lt;/code&gt; и &lt;code&gt;memory_index_write&lt;/code&gt; работают только с каталогом памяти">Seven tools for a vault with <code>writable = true</code>. <code>delete</code> appears when a trash is configured, and the two memory writers work on the memory directory alone</p>
+        <p data-ru="Шесть инструментов волта с &lt;code&gt;writable = true&lt;/code&gt;. &lt;code&gt;delete&lt;/code&gt; появляется, когда задана корзина. Инструменты памяти работают только со своим каталогом">Six tools for a vault with <code>writable = true</code>. <code>delete</code> appears when a trash is configured, and the memory tools work on the memory directory alone</p>
         <div class="table-wrap">
           <table>
             <caption data-ru="Инструменты записи">Writing tools</caption>
@@ -141,9 +137,8 @@
               <tr data-group="writable"><th scope="row" class="tool-name"><code>obsidian.update</code></th><td><code>path</code>, <code>old</code>, <code>new</code>, <code>expected_revision</code></td><td data-ru="Новая ревизия после одной замены">The new revision after one replacement</td></tr>
               <tr data-group="writable"><th scope="row" class="tool-name"><code>obsidian.rename</code></th><td><code>path</code>, <code>new_name</code>, <code>expected_revision</code></td><td data-ru="Новый путь и документы, где правились ссылки">The new path, and the documents whose links changed</td></tr>
               <tr data-group="writable"><th scope="row" class="tool-name"><code>obsidian.delete</code></th><td><code>path</code>, <code>expected_revision</code></td><td data-ru="Путь и идентификатор корзины">The path and the trash identifier</td></tr>
-              <tr data-group="writable"><th scope="row" class="tool-name"><code>obsidian.memory_write</code></th><td><code>name</code>, <code>content</code>, <code>expected_revision</code></td><td data-ru="Новая ревизия заметки и строки в &lt;code&gt;MEMORY.md&lt;/code&gt;">The new revision of the note and of its line in <code>MEMORY.md</code></td></tr>
+              <tr data-group="writable"><th scope="row" class="tool-name"><code>obsidian.memory_write</code></th><td><code>name</code>, <code>content</code>, <code>expected_revision</code></td><td data-ru="Новая ревизия заметки или &lt;code&gt;MEMORY.md&lt;/code&gt;">The new revision of a note, or of <code>MEMORY.md</code></td></tr>
               <tr data-group="writable"><th scope="row" class="tool-name"><code>obsidian.memory_delete</code></th><td><code>name</code>, <code>expected_revision</code></td><td data-ru="Путь, ревизия, корзина и новая ревизия &lt;code&gt;MEMORY.md&lt;/code&gt;">The path, the revision, the trash, and the new revision of <code>MEMORY.md</code></td></tr>
-              <tr data-group="writable"><th scope="row" class="tool-name"><code>obsidian.memory_index_write</code></th><td><code>content</code>, <code>expected_revision</code></td><td data-ru="Новая ревизия &lt;code&gt;MEMORY.md&lt;/code&gt;">The new revision of <code>MEMORY.md</code></td></tr>
             </tbody>
           </table>
         </div>
@@ -152,7 +147,7 @@
 
       <div class="tool-group" data-group-table>
         <h2 data-ru="Интеграции">Integrations</h2>
-        <p data-ru="Восемь инструментов, каждый за своим переключателем. Структурные правки применяются пакетом: одна неудачная ступень оставляет файл как был">Eight tools, each behind its own switch. A structural edit applies as a batch: one failed step leaves the file as it was</p>
+        <p data-ru="Четыре инструмента, каждый за своим переключателем. Структурные правки применяются пакетом: одна неудачная ступень оставляет файл как был">Four tools, each behind its own switch. A structural edit applies as a batch: one failed step leaves the file as it was</p>
         <div class="table-wrap">
           <table>
             <caption data-ru="Инструменты интеграций">Integration tools</caption>
@@ -164,13 +159,9 @@
               </tr>
             </thead>
             <tbody>
-              <tr data-group="integrations"><th scope="row" class="tool-name"><code>obsidian.canvas_edit</code></th><td><code>path</code>, <code>expected_revision</code>, <code>changes</code></td><td data-ru="Документ после узлов и рёбер пакета">The document after the node and edge batch</td></tr>
-              <tr data-group="integrations"><th scope="row" class="tool-name"><code>obsidian.base_edit</code></th><td><code>path</code>, <code>expected_revision</code>, <code>changes</code></td><td data-ru="Base после фильтров, формул и представлений">The Base after its filters, formulas and views</td></tr>
+              <tr data-group="integrations"><th scope="row" class="tool-name"><code>obsidian.structured_edit</code></th><td><code>path</code>, <code>expected_revision</code>, <code>changes</code></td><td data-ru="Canvas или Base после пакета правок">The Canvas or Base after the edit batch</td></tr>
+              <tr data-group="integrations"><th scope="row" class="tool-name"><code>obsidian.fsrs</code></th><td><code>request</code></td><td data-ru="Словари, карточки, история или правка строк">Dictionaries, cards, history, or a row edit</td></tr>
               <tr data-group="integrations"><th scope="row" class="tool-name"><code>obsidian.iconic_set</code></th><td><code>path</code>, <code>changes</code></td><td data-ru="Иконка и цвет файла">The file's icon and colour</td></tr>
-              <tr data-group="integrations"><th scope="row" class="tool-name"><code>obsidian.fsrs_list</code></th><td><code>after</code>, <code>limit</code></td><td data-ru="Словари после пути и следующий курсор">The dictionaries after a path, and the next cursor</td></tr>
-              <tr data-group="integrations"><th scope="row" class="tool-name"><code>obsidian.fsrs_read</code></th><td><code>path</code>, <code>offset</code>, <code>limit</code></td><td data-ru="Карточки, их ячейки и состояние FSRS">The cards, their cells and their FSRS state</td></tr>
-              <tr data-group="integrations"><th scope="row" class="tool-name"><code>obsidian.fsrs_history</code></th><td><code>path</code>, <code>card_id</code>, <code>offset</code>, <code>limit</code></td><td data-ru="Записанные оценки повторений">The recorded review grades</td></tr>
-              <tr data-group="integrations"><th scope="row" class="tool-name"><code>obsidian.fsrs_edit</code></th><td><code>path</code>, <code>expected_revision</code>, <code>changes</code></td><td data-ru="Документ после созданных, изменённых и удалённых строк">The document after created, updated and deleted rows</td></tr>
               <tr data-group="integrations"><th scope="row" class="tool-name"><code>obsidian.excalidraw_render</code></th><td><code>path</code>, <code>width</code></td><td data-ru="PNG сохранённого рисунка">A PNG of the saved drawing</td></tr>
             </tbody>
           </table>
@@ -182,7 +173,7 @@
         <p data-ru="Шесть инструментов волта с &lt;code&gt;state_dir&lt;/code&gt;. &lt;code&gt;related&lt;/code&gt; и &lt;code&gt;map&lt;/code&gt; требуют профиля эмбеддинга. &lt;code&gt;map&lt;/code&gt; сервер прячет от всех, кроме клиента плагина">Six tools for a vault with <code>state_dir</code>. <code>related</code> and <code>map</code> need an embedding profile, and the server hides <code>map</code> from every client except the plugin</p>
         <div class="callout">
           <span class="callout-title">obsidian.map</span>
-          <p data-ru="&lt;code&gt;obsidian.map&lt;/code&gt; не попадает в контекст агента. Сервер убирает его из &lt;code&gt;tools/list&lt;/code&gt; и отвечает на прямой вызов «Unknown tool». Так продолжается, пока клиент не пришлёт заголовок &lt;code&gt;X-Obsidian-Thing-Client: plugin&lt;/code&gt;. Заголовок посылает плагин, агент — нет. Поэтому плагин видит 32 инструмента, а агент — 31"><code>obsidian.map</code> never reaches an agent's context: the server drops it from <code>tools/list</code> and answers a direct call with <code>Unknown tool</code> unless the client sends <code>X-Obsidian-Thing-Client: plugin</code>. The plugin sends that header and an agent does not, so the map stays outside the model's context: the plugin sees 32 tools and an agent sees 31</p>
+          <p data-ru="&lt;code&gt;obsidian.map&lt;/code&gt; не попадает в контекст агента. Сервер убирает его из &lt;code&gt;tools/list&lt;/code&gt; и отвечает на прямой вызов «Unknown tool». Так продолжается, пока клиент не пришлёт заголовок &lt;code&gt;X-Obsidian-Thing-Client: plugin&lt;/code&gt;. Заголовок посылает плагин, агент — нет. Поэтому плагин видит 23 инструмента, а агент — 22"><code>obsidian.map</code> never reaches an agent's context: the server drops it from <code>tools/list</code> and answers a direct call with <code>Unknown tool</code> unless the client sends <code>X-Obsidian-Thing-Client: plugin</code>. The plugin sends that header and an agent does not, so the map stays outside the model's context: the plugin sees 23 tools and an agent sees 22</p>
         </div>
         <div class="table-wrap">
           <table>

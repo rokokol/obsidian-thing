@@ -2,6 +2,7 @@ import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
+from email.message import Message
 from io import BytesIO
 from pathlib import Path
 from threading import Event
@@ -146,7 +147,7 @@ def queue_with_provider(tmp_path):
 @pytest.mark.parametrize(('failure', 'reason'), [
     (TimeoutError(), 'timeout'),
     (URLError(TimeoutError()), 'timeout'),
-    (HTTPError('http://localhost', 413, 'private response body', None, None), '413'),
+    (HTTPError('http://localhost', 413, 'private response body', Message(), None), '413'),
 ])
 def test_queue_keeps_failed_file_and_embeds_later_files(queue_with_provider, monkeypatch, caplog, failure, reason):
     index = queue_with_provider
@@ -170,8 +171,8 @@ def test_queue_keeps_failed_file_and_embeds_later_files(queue_with_provider, mon
 
 @pytest.mark.parametrize(('failure', 'expected_calls'), [
     (TimeoutError(), 3),
-    (HTTPError('http://localhost', 429, 'rate limited', None, None), 1),
-    (HTTPError('http://localhost', 503, 'unavailable', None, None), 1),
+    (HTTPError('http://localhost', 429, 'rate limited', Message(), None), 1),
+    (HTTPError('http://localhost', 503, 'unavailable', Message(), None), 1),
 ])
 def test_queue_bounds_requests_during_provider_outage(queue_with_provider, monkeypatch, failure, expected_calls):
     index = queue_with_provider

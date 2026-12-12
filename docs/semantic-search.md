@@ -174,7 +174,7 @@ On Linux, file events trigger checks for specific paths. A directory change, los
 
 Set `embeddings.background = true` to allow scheduled requests to the model. Set `embeddings.schedule` to a five-field cron expression in UTC. The default is `0 3 * * *`. A missed run waits until the next scheduled time
 
-Each scheduled run checks the vault before it processes the queue. SQLite records the latest local revision and the completed vector revision. A difference marks pending work. The server skips deleted, outdated, and excluded files. It reuses cached vectors for unchanged model inputs. Provider errors leave unfinished work for the next run
+Each scheduled run checks the vault before it processes the queue. SQLite records the latest local revision and the completed vector revision. A difference marks pending work. The server skips deleted, outdated, and excluded files. It reuses cached vectors for unchanged model inputs. An isolated timeout leaves that file queued and lets the run continue. The run also continues when the provider rejects the file or its size. Repeated timeouts or a provider error such as a rate limit stop the run. The next scheduled run retries unfinished files
 
 ## Full-text and hybrid search
 

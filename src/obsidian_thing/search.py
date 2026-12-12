@@ -1,5 +1,6 @@
 import fcntl
 import json
+import logging
 import math
 import os
 import re
@@ -29,6 +30,10 @@ from .search_attachments import (ATTACHMENT_LIMIT, PDF_PAGE_LIMIT, SUFFIX_TYPES,
 from .search_chunks import Chunk, chunks, section_lines
 from .search_metadata import fold, metadata_rows, tag_key
 from .vault import TextFile, Vault, VaultError, _parts
+
+
+_log = logging.getLogger(__name__)
+_MAX_CONSECUTIVE_EMBEDDING_TIMEOUTS = 3
 
 
 class SectionMatch(TypedDict):
@@ -375,6 +380,8 @@ class SearchIndex:
                 fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return False
+            complete = True
+            consecutive_timeouts = 0
             for path, revision in self.pending():
                 if stop is not None and stop():
                     return False
@@ -382,9 +389,21 @@ class SearchIndex:
                     self.index(path, operation='background', queued_revision=revision, stop=stop)
                 except VaultError:
                     continue
-                except EmbeddingError:
-                    return False
-            return True
+                except EmbeddingError as error:
+                    complete = False
+                    if error.http_status is None:
+                        _log.warning('Background embedding failed: %s', error.reason)
+                    else:
+                        _log.warning('Background embedding failed: HTTP %s', error.http_status)
+                    if error.reason == 'timeout':
+                        consecutive_timeouts += 1
+                        if consecutive_timeouts >= _MAX_CONSECUTIVE_EMBEDDING_TIMEOUTS:
+                            return False
+                        continue
+                    if error.http_status not in (413, 422):
+                        return False
+                consecutive_timeouts = 0
+            return complete
 
     def _fragments(self, note: TextFile) -> list[Chunk]:
         fragments = list(islice(chunks(note['content'], self.chunk_size,

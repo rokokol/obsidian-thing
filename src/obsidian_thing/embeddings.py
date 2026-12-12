@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from http.client import HTTPException
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
@@ -53,7 +54,10 @@ class SpendReport(TypedDict):
 
 
 class EmbeddingError(ValueError):
-    pass
+    def __init__(self, message: str, *, reason: str = 'embedding_error', http_status: int | None = None):
+        super().__init__(message)
+        self.reason = reason
+        self.http_status = http_status
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -330,7 +334,7 @@ class Embedder:
         result = {}
         status = 'error'
         try:
-            with self.http.open(req, timeout=5 if operation == 'background' else 30) as response:
+            with self.http.open(req, timeout=30) as response:
                 raw = response.read(2_000_001)
             if len(raw) > 2_000_000:
                 raise ValueError('Response exceeds the limit')
@@ -352,7 +356,20 @@ class Embedder:
             normalized = [float(v) / length for v in vector]
             status = 'ok'
             return normalized
-        except (OSError, HTTPException, ValueError, TypeError, KeyError, OverflowError):
-            raise EmbeddingError('Embedding provider request failed or returned an invalid vector') from None
+        except (OSError, HTTPException, ValueError, TypeError, KeyError, OverflowError) as error:
+            http_status = None
+            if isinstance(error, HTTPError):
+                http_status = error.code
+                error.close()
+                reason = 'http'
+            elif isinstance(error, TimeoutError) or (
+                    isinstance(error, URLError) and isinstance(error.reason, TimeoutError)):
+                reason = 'timeout'
+            elif isinstance(error, (OSError, HTTPException)):
+                reason = 'transport'
+            else:
+                reason = 'invalid_response'
+            raise EmbeddingError('Embedding provider request failed or returned an invalid vector',
+                                 reason=reason, http_status=http_status) from None
         finally:
             self._record(operation, status, start, result, estimate, reservation, text_input=isinstance(value, str))

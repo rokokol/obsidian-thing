@@ -1,8 +1,11 @@
+import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 from threading import Event
+from urllib.error import HTTPError, URLError
 
 import pytest
 from starlette.testclient import TestClient
@@ -124,6 +127,64 @@ def test_queue_retains_failed_work_and_manual_index_drains_it(tmp_path: Path, mo
     monkeypatch.setattr(Embedder, 'embed', lambda self, text, operation: [1.0, 0.0])
     index.index('note.md')
     assert index.pending() == []
+
+
+@pytest.fixture
+def queue_with_provider(tmp_path):
+    root = tmp_path / 'vault'
+    root.mkdir()
+    state = tmp_path / 'state'
+    state.mkdir(mode=0o700)
+    for number in range(5):
+        (root / f'{number}.txt').write_text(f'payload {number}')
+    index = SearchIndex(Vault(root, ['.']),
+                        dict(provider='ollama', model='synthetic', dimensions=2, min_chunk_words=0), state)
+    index.reconcile_local()
+    return index
+
+
+@pytest.mark.parametrize(('failure', 'reason'), [
+    (TimeoutError(), 'timeout'),
+    (URLError(TimeoutError()), 'timeout'),
+    (HTTPError('http://localhost', 413, 'private response body', None, None), '413'),
+])
+def test_queue_keeps_failed_file_and_embeds_later_files(queue_with_provider, monkeypatch, caplog, failure, reason):
+    index = queue_with_provider
+    timeouts = []
+
+    def open_request(request, *, timeout):
+        timeouts.append(timeout)
+        if json.loads(request.data)['input'] == 'payload 0':
+            raise failure
+        return BytesIO(b'{"embeddings": [[1, 0]]}')
+
+    monkeypatch.setattr(index.embedder.http, 'open', open_request)
+    assert not index.run_pending()
+    assert [path for path, _ in index.pending()] == ['0.txt']
+    assert len(timeouts) == 5
+    assert min(timeouts) > 5
+    assert reason in caplog.text
+    assert 'payload 0' not in caplog.text
+    assert 'private response body' not in caplog.text
+
+
+@pytest.mark.parametrize(('failure', 'expected_calls'), [
+    (TimeoutError(), 3),
+    (HTTPError('http://localhost', 429, 'rate limited', None, None), 1),
+    (HTTPError('http://localhost', 503, 'unavailable', None, None), 1),
+])
+def test_queue_bounds_requests_during_provider_outage(queue_with_provider, monkeypatch, failure, expected_calls):
+    index = queue_with_provider
+    calls = []
+
+    def offline(request, *, timeout):
+        calls.append(request)
+        raise failure
+
+    monkeypatch.setattr(index.embedder.http, 'open', offline)
+    assert not index.run_pending()
+    assert len(calls) == expected_calls
+    assert len(index.pending()) == 5
 
 
 def test_manual_index_writes_when_background_scan_holds_sqlite_transaction(tmp_path, monkeypatch):

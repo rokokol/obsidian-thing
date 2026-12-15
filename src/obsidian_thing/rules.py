@@ -14,8 +14,9 @@ from .links import Resolver, iter_links
 from .structured_documents import load_base, load_canvas
 
 KNOWN_CHECKS = ('default_quotes', 'inner_quoter', 'trailing_periods', 'inline_code_equals',
-                'heading_math', 'unicode_math', 'link_math', 'paragraph_lines', 'callouts',
-                'prevent_inline_tags', 'broken_links', 'bases', 'canvas')
+                'heading_math', 'unicode_math', 'link_math', 'inline_math_lines',
+                'paragraph_lines', 'callouts', 'prevent_inline_tags', 'broken_links', 'bases',
+                'canvas')
 UNICODE_MATH = frozenset('≤≥≠≈∞∈∉⊂⊃⊆⊇∑∏∫∮√±×÷∂∇ℝℕℤℚℂ')
 QUOTE_CHARS = frozenset('"“”„«»')
 QUOTE_KEYS = ('default_quotes', 'inner_quoter')
@@ -378,7 +379,13 @@ def _markdown_findings(text: str, options: dict[str, object]) -> list[Finding]:
                     found.append(Finding('inline_code_equals', child.content, line, 'error',
                                          'Inline code must not start with an equals sign'))
                 continue
-            if child.type in {'code_inline', 'math_inline', 'math_inline_double'}:
+            if child.type == 'math_inline':
+                if options.get('inline_math_lines') and ('\n' in child.content or '\r' in child.content):
+                    payload = ' '.join(child.content.split())
+                    found.append(Finding('inline_math_lines', payload, line, 'error',
+                                         'Keep inline TeX on one line'))
+                continue
+            if child.type in {'code_inline', 'math_inline_double'}:
                 continue
             marks = sorted({char for char in _WIKILINK.sub(' ', child.content) if char in UNICODE_MATH})
             for char in marks:
@@ -416,7 +423,8 @@ def scan(path: str, text: str, options: dict[str, object], resolver: Resolver | 
             found.extend(_callout_findings(line, number))
     if options.get('trailing_periods'):
         found.extend(_period_findings(text))
-    if any(options.get(name) for name in ('inline_code_equals', 'heading_math', 'unicode_math', 'paragraph_lines')):
+    if any(options.get(name) for name in ('inline_code_equals', 'heading_math', 'unicode_math',
+                                          'inline_math_lines', 'paragraph_lines')):
         found.extend(_markdown_findings(text, options))
     if options.get('link_math'):
         found.extend(_link_math_findings(text))

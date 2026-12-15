@@ -77,7 +77,7 @@ A disabled integration does not scan or rewrite its references. The text tools s
 
 ## Write checks
 
-Each key of the `checks` table is independent and off by default. A value is a boolean, except the two quote keys, which take a pair of characters
+Each key of the `checks` table is independent. `inline_math_lines` is on by default for a writable vault; every other check is off by default. A value is a boolean, except the two quote keys, which take a pair of characters
 
 | Key | Meaning |
 | --- | --- |
@@ -89,6 +89,7 @@ Each key of the `checks` table is independent and off by default. A value is a b
 | `heading_math` | A math character in a heading is an error, so a heading formula is TeX |
 | `unicode_math` | A Unicode math character in body text is a warning, and TeX is preferred |
 | `link_math` | A formula inside a wikilink breaks its target or caption |
+| `inline_math_lines` | Inline TeX `$...$` must stay on one line. On by default; `false` disables it |
 | `paragraph_lines` | Keep one paragraph on one line, as a warning |
 | `callouts` | Reject an unknown callout marker |
 | `broken_links` | Reject a new broken link |

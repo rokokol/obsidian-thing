@@ -54,8 +54,8 @@ def docker_endpoint(image, directory, vaults):
     ) + ('\n[vaults.first.checker]\nscript = "/fixtures/checker.py"\ntimeout_seconds = 1\n'
          if 'checker' in vaults['first'] else '')
         + ('\n[vaults.first.checks]\n' + ''.join(
-            f'{name} = {json.dumps(value)}\n' for name, value in vaults['first'].get('checks', {}).items()
-            if value) if vaults['first'].get('checks') else ''))
+            f'{name} = {json.dumps(value)}\n' for name, value in vaults['first'].get('checks', {}).items())
+           if vaults['first'].get('checks') else ''))
     env = [arg for settings in vaults.values() for arg in ('--env', settings['token_env'])]
     container = docker(
         'run', '--detach', '--pull=never', '--read-only', '--user', f'{os.getuid()}:{os.getgid()}',
@@ -123,6 +123,8 @@ def endpoint(tmp_path, monkeypatch, request):
         vaults['first']['checks'] = {'default_quotes': '""', 'inner_quoter': '«»', 'callouts': True}
     if feature == 'periods':
         vaults['first']['checks'] = {'trailing_periods': True}
+    if feature == 'math-off':
+        vaults['first']['checks'] = {'inline_math_lines': False}
     if feature == 'links':
         vaults['first']['checks'] = {'broken_links': True}
     if feature == 'inline-tags':
@@ -379,6 +381,38 @@ def test_trailing_periods_are_opt_in(endpoint, request):
                 assert not accepted.is_error, accepted.content
                 warnings = accepted.structured_content.get('warnings', [])
                 assert len(warnings) == int(enabled)
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize('endpoint', ['math-off', None], indirect=True)
+def test_inline_math_lines_is_enabled_by_default(endpoint, request):
+    url, directory = endpoint
+    disabled = request.node.callspec.params['endpoint'] == 'math-off'
+    path = 'notes/same.md'
+    file = directory / 'first' / path
+    original = 'Формула $x + y$\n'
+    file.write_text(original)
+
+    async def check():
+        async with httpx.AsyncClient(headers={'Authorization': 'Bearer first'}) as http:
+            transport = streamable_http_client(f'{url}/first/mcp', http_client=http)
+            async with Client(transport, mode='2026-07-28') as session:
+                async def write(text):
+                    return await session.call_tool('obsidian.write', {
+                        'path': path, 'content': text,
+                        'expected_revision': sha256(file.read_bytes()).hexdigest(),
+                    })
+
+                rejected = await write(original + '\nНовая $x +\ny$\n')
+                assert rejected.is_error == (not disabled), rejected.content
+                if not disabled:
+                    assert 'inline_math_lines' in str(rejected.content)
+                    assert file.read_text() == original
+                accepted = (original + '\n$$\nx +\ny\n$$\n\n`$x +\ny$`\n\n'
+                            'Экранированная цена \\$5\nи ещё$\n')
+                written = await write(accepted)
+                assert not written.is_error, written.content
 
     asyncio.run(check())
 

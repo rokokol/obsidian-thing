@@ -428,7 +428,7 @@ def _with_limit(result: MutationResult, show_all: bool) -> MutationResult:
 
 def _checks(settings: object, writable: bool) -> dict[str, object]:
     if settings is None:
-        return {}
+        settings = {}
     if not isinstance(settings, dict) or set(settings) - set(KNOWN_CHECKS):
         raise ValueError(f'Configure checks as a table of {", ".join(KNOWN_CHECKS)}')
     for name, value in settings.items():
@@ -440,7 +440,7 @@ def _checks(settings: object, writable: bool) -> dict[str, object]:
         raise ValueError('Configure default_quotes before inner_quoter')
     if settings and not writable:
         raise ValueError('Configure checks only for a writable vault')
-    return dict(settings)
+    return {'inline_math_lines': True, **settings} if writable else {}
 
 
 def _agents(settings: dict) -> tuple[list[str], str, str]:

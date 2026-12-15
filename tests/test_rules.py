@@ -42,6 +42,39 @@ def test_a_link_keeps_unicode_math_and_rejects_tex():
     assert codes('`[[Файл|$x$]]`\n') == []
 
 
+@pytest.mark.parametrize('text', [
+    'Формула $x +\ny$ в абзаце\n',
+    '> Цитата $x +\n> y$ внутри\n',
+    '- Пункт $x +\n  y$ списка\n',
+])
+def test_inline_math_lines_rejects_a_line_break(text):
+    found = scan('note.md', text, {'inline_math_lines': True}, None)
+    assert [(item.code, item.level) for item in found] == [('inline_math_lines', 'error')]
+    assert found[0].payload == 'x + y'
+
+
+@pytest.mark.parametrize('text', [
+    'Формула $x + y$ на одной строке\n',
+    'Блочная формула:\n\n$$\nx +\ny\n$$\n',
+    'Формула $$x +\ny$$ как блок\n',
+    'Экранированная цена \\$x\ny$\n',
+    'Код `$x +\ny$` не формула\n',
+    '```\n$x +\ny$\n```\n',
+    '    $x +\ny$\n',
+    '---\nformula: "$x +\ny$"\n---\n',
+])
+def test_inline_math_lines_ignores_other_forms(text):
+    assert scan('note.md', text, {'inline_math_lines': True}, None) == []
+
+
+def test_inline_math_lines_warns_about_an_old_occurrence():
+    before = 'Формула $x +\ny$\n'
+    errors, warnings = compare(before, before + '\nНовый абзац\n', 'note.md',
+                               {'inline_math_lines': True}, None)
+    assert errors == []
+    assert any('Existing [inline_math_lines]' in warning for warning in warnings)
+
+
 def test_hard_wrapped_paragraph_is_a_warning():
     wrapped = 'Первый абзац\nпродолжение строки\n'
     found = codes(wrapped)

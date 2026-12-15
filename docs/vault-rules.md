@@ -1,6 +1,6 @@
 # Markdown rules for writes
 
-Enable any check in a table for a writable vault. Every key is independent and off by default
+Every key in the checks table is independent. `inline_math_lines` is on by default for a writable vault. Every other check is off by default
 
 ```toml
 [vaults.notes.checks]
@@ -41,6 +41,10 @@ A wikilink keeps Unicode math and is never reported by these rules. TeX inside a
 ## link_math
 
 Applies to Markdown. A formula in a wikilink target, anchor or caption is a finding: `[[Note|$x^2$]]`, `[[Note#$x$]]` and `![[img.png|$x$]]`. Write the symbol as Unicode inside a link. Code and inline code are not checked
+
+## inline_math_lines
+
+Applies to Markdown. Inline TeX `$...$` must stay on one line. A new line break inside a single-dollar formula rejects the write. Display math `$$...$$`, inline code, fenced and indented code, escaped dollar signs and YAML frontmatter are not checked. The check is on by default for a writable vault. Set `inline_math_lines = false` to disable it
 
 ## paragraph_lines
 

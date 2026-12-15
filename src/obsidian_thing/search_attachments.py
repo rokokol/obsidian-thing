@@ -30,6 +30,7 @@ MEDIA_FORMATS = {
     'audio/mpeg': ('mp3', 180),
     'video/mp4': ('mp4', 120),
 }
+IMAGE_FORMATS = {'image/png': 'PNG', 'image/jpeg': 'JPEG'}
 ATTACHMENT_TYPES = frozenset(SUFFIX_TYPES.values()) - TEXT_TYPES
 ATTACHMENT_LIMIT = 5 * 1024 * 1024
 PDF_PAGE_LIMIT = 16
@@ -120,17 +121,20 @@ def attachment_parts(mime: str, data: bytes, *, max_pdf_pages: int = PDF_PAGE_LI
             raise VaultError('The attachment is not a supported PDF') from None
         return
 
-    expected = {'image/png': 'PNG', 'image/jpeg': 'JPEG'}[mime]
+    validate_image(mime, data)
+    yield data
+
+
+def validate_image(mime: str, data: bytes) -> None:
+    expected = IMAGE_FORMATS[mime]
     try:
         with Image.open(BytesIO(data), formats=[expected]) as image:
             if image.width * image.height > MAX_IMAGE_PIXELS:
                 raise VaultError('The image exceeds the pixel limit')
             if getattr(image, 'n_frames', 1) != 1:
-                raise VaultError('Only single-frame images can use this index')
+                raise VaultError('Only single-frame images are supported')
             image.verify()
-        if expected == 'JPEG':
-            with Image.open(BytesIO(data), formats=[expected]) as image:
-                image.load()
-    except (OSError, SyntaxError, Image.DecompressionBombError):
+        with Image.open(BytesIO(data), formats=[expected]) as image:
+            image.load()
+    except (OSError, SyntaxError, Image.DecompressionBombError, EOFError):
         raise VaultError('The image does not match the expected format or is damaged') from None
-    yield data

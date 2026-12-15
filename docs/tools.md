@@ -6,8 +6,8 @@ Each tool declares MCP annotations. `readOnlyHint` says whether the call changes
 
 | Appears when | Tools |
 | --- | --- |
-| Always | `allowed`, `agentsmd`, `skills`, `memory`, `read`, `links`, `media` |
-| `writable = true` | `memory_write`, `memory_delete`, `write`, `update`, `rename` |
+| Always | `allowed`, `agentsmd`, `skills`, `memory`, `read`, `links`, `media`, `attachment_view` |
+| `writable = true` | `memory_write`, `memory_delete`, `write`, `update`, `rename`, `attachment_write` |
 | `writable = true` and `trash_dir` | `delete` |
 | `writable = true` and Canvas or Bases | `structured_edit` |
 | The FSRS Vocabulary integration | `fsrs` |
@@ -38,8 +38,13 @@ The agent paths come from the `agents` table. See [vault instructions, skills an
 | `obsidian.read` | `path`, `content = true` | `path`, `content` and `revision` of a UTF-8 file, or `path`, `revision` and `size_bytes` when `content` is false |
 | `obsidian.links` | `path`, `direction = "both"` | `links` from the file, or `links` and `skipped` that point to it |
 | `obsidian.media` | `path` | `media`: the local attachments that the document links, with `path`, `mime_type` and `size_bytes` |
+| `obsidian.attachment_view` | `path`, `page = null` | A PNG, JPEG or PDF page as MCP image content |
 
-A revision is the SHA-256 of the file bytes. The read limit is 1 MiB for a text file, and a non-UTF-8 file or one that holds a NUL byte is refused. Set `content = false` to read the revision and size of a binary file without its bytes
+A revision is the SHA-256 of the file bytes. The read limit is 1 MiB for a text file. The tool refuses a non-UTF-8 file or a file with a NUL byte. Set `content = false` to read the revision and size of a binary file without its bytes
+
+`attachment_view` accepts `.png`, `.jpg`, `.jpeg` and `.pdf` files up to 5 MiB. It accepts single-frame images up to 16 megapixels. It returns their original bytes in the same MCP image block that `excalidraw_render` uses. For a PDF, it returns one page as PNG, with at most 1600 pixels on the longest side. Pass `page = 1` for the first page, or omit `page`. The tool does not extract PDF text
+
+PDF preview needs Poppler's `pdftoppm` on the server's `PATH`. The Nix package and Docker image include it. Preview does not need Obsidian, Excalidraw or an embedding provider
 
 `direction = "out"` returns `links` from the file. `direction = "in"` returns the occurrences in `links` and the unreadable documents in `skipped`. `direction = "both"` returns `links` from the file, `incoming` occurrences and `skipped`. See [links and attachments](graph.md) for the fields of a link and the meaning of each status
 
@@ -50,6 +55,7 @@ Every write tool checks the revision first and replaces the file atomically. Run
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `obsidian.write` | `path`, `content`, `expected_revision = null`, `all_warnings = false` | `path`, `revision`, and `warnings` when a rule or a checker reports one |
+| `obsidian.attachment_write` | `path`, `data_base64`, `expected_revision = null` | `path` and `revision` of a PNG, JPEG or PDF |
 | `obsidian.update` | `path`, `old`, `new`, `expected_revision`, `all_warnings = false` | The same result, after one exact replacement |
 | `obsidian.rename` | `path`, `new_name`, `expected_revision` | `path` of the new name, `previous_path`, `revision`, and `updated`: the documents whose links changed, each with its revision |
 | `obsidian.delete` | `path`, `expected_revision` | `path`, `revision` and `trash_id` |
@@ -57,6 +63,7 @@ Every write tool checks the revision first and replaces the file atomically. Run
 | `obsidian.memory_delete` | `name`, `expected_revision` | `path`, `revision`, `trash`, and `index_revision` after the line leaves `MEMORY.md` |
 
 - **`write`** creates a file when `expected_revision` is absent or null. It refuses an existing path, so a replacement always names the revision that `obsidian.read` returned
+- **`attachment_write`** takes standard base64 without a data URL prefix. The same formats and source size limits apply as for `attachment_view`. It stores the original bytes and refuses encrypted PDFs. To replace a file, get its revision with `obsidian.read(path, content = false)`. The tool checks the file format instead of running the text rules or checker
 - **`update`** replaces the one place where `old` occurs. The fragment must occur exactly once, and two overlapping matches refuse the edit
 - **`rename`** keeps the directory and the file extension, and refuses an existing name. It updates the visible links to the old name. It refuses when a link cannot change safely, and it runs the write rules on every document it is about to change
 - **`delete`** needs a configured trash directory. It refuses when a visible document would lose the target of a link, and it refuses a path that the allowlist names directly
@@ -65,7 +72,7 @@ Every write tool checks the revision first and replaces the file atomically. Run
 
 `obsidian.memory_write` needs frontmatter that carries a description for a note. It refuses an index when a line names no note, when a note has no line, or when a note is named twice. Use it to reorder the index or to repair it after a note was removed with the file tools
 
-A write also refuses when it would produce an invalid Canvas, Base or YAML frontmatter, when a configured rule reports an error, and when the checker rejects the change. The reply carries at most ten warnings unless you pass `all_warnings = true`. See [Markdown rules](vault-rules.md), [write checker](checker.md) and [structured edits](structured-edits.md)
+A text write also refuses when it would produce an invalid Canvas, Base or YAML frontmatter, when a configured rule reports an error, and when the checker rejects the change. The reply carries at most ten warnings unless you pass `all_warnings = true`. See [Markdown rules](vault-rules.md), [write checker](checker.md) and [structured edits](structured-edits.md)
 
 ## Structured edits
 

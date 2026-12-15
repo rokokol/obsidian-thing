@@ -298,11 +298,11 @@ class Vault:
                 with os.fdopen(fd, 'rb', closefd=False) as file:
                     data = file.read(limit + 1)
                 if len(data) > limit or self._binary_stamp(fd, limit) != stamp:
-                    raise VaultError('The attachment changed during indexing')
+                    raise VaultError('The attachment changed during the read')
         except OSError:
             raise VaultError('The attachment does not exist or is not accessible') from None
         if self.attachment_stamp(path, limit) != stamp:
-            raise VaultError('The attachment changed during indexing')
+            raise VaultError('The attachment changed during the read')
         return stamp, data
 
     def stat(self, path: str) -> FileInfo:
@@ -316,6 +316,24 @@ class Vault:
 
     def write(self, path: str, content: str, expected_revision: str | None) -> MutationResult:
         return self._write(self._allowed_parts(path), path, content, expected_revision, note_checks=True)
+
+    def write_attachment(self, path: str, data_base64: str, expected_revision: str | None) -> FileRevision:
+        from .attachment_tools import decode_attachment
+
+        parts = self._allowed_parts(path)
+        name = parts[-1]
+        data = decode_attachment(path, data_base64)
+        try:
+            with self._mutation_lock, self._directory(parts[:-1]) as parent:
+                mode = None
+                if expected_revision is not None:
+                    _, mode, _ = self._binary_revision(parent, name, expected_revision)
+                self._store_bytes(parent, name, data, mode)
+        except FileExistsError:
+            raise VaultError('The path already exists; read it before you replace it') from None
+        except OSError:
+            raise VaultError('Cannot write to this path') from None
+        return {'path': path, 'revision': sha256(data).hexdigest()}
 
     def _write(self, parts: tuple[str, ...], path: str, content: str, expected_revision: str | None,
                *, note_checks: bool) -> MutationResult:
@@ -630,6 +648,13 @@ class Vault:
                *, operation: str, before: str | None, note_checks: bool = True) -> MutationResult:
         data, warnings = self._validate_write(path, content, operation=operation, before=before,
                                               note_checks=note_checks)
+        self._store_bytes(parent, name, data, mode)
+        result: MutationResult = {'path': path, 'revision': sha256(data).hexdigest()}
+        if warnings:
+            result['warnings'] = warnings
+        return result
+
+    def _store_bytes(self, parent: int, name: str, data: bytes, mode: int | None) -> None:
         temp = self._stage(parent, data, mode)
         try:
             if mode is None:
@@ -641,7 +666,3 @@ class Vault:
         finally:
             if temp is not None:
                 os.unlink(temp, dir_fd=parent)
-        result: MutationResult = {'path': path, 'revision': sha256(data).hexdigest()}
-        if warnings:
-            result['warnings'] = warnings
-        return result

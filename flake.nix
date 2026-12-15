@@ -116,7 +116,10 @@
               "--prefix"
               "PATH"
               ":"
-              (lib.makeBinPath (with pkgs; [ ffmpeg-headless ]))
+              (lib.makeBinPath [
+                pkgs.ffmpeg-headless
+                pkgs.poppler-utils
+              ])
             ];
             pythonImportsCheck = [
               "obsidian_thing.server"
@@ -166,6 +169,7 @@
           packages = with pkgs; [
             actionlint
             ffmpeg-headless
+            poppler-utils
             pyright
             python3
             uv

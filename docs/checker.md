@@ -1,6 +1,6 @@
 # Check writes before they reach disk
 
-The checker is a linter for the vault. It runs on every proposed write and can allow it, warn about it or refuse it, so a rule the built-in checks do not carry — a naming scheme, a required property, a banned word, an order of sections — is a script rather than a feature request
+The checker is a linter for the vault. It can allow a proposed text write, warn about it or refuse it. Use a checker script for rules that the built-in checks do not have, such as a naming scheme or a required property. [Binary attachment writes](tools.md#writing) check the file format instead
 
 Set `checker.script` for a writable vault in [the example config](../config.example.toml). If you omit the checker table, the server does not run a script. In Docker, mount the script or its directory read-only and use its absolute path inside the container
 

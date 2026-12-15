@@ -10,7 +10,7 @@ from mcp.server import MCPServer
 from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.server.transport_security import TransportSecuritySettings
+from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE, TransportSecuritySettings
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from starlette.applications import Starlette
 from starlette.datastructures import Headers
@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from .agents import (DEFAULT_INSTRUCTIONS, DEFAULT_MEMORY_DIR, DEFAULT_SKILLS_DIR, MEMORY_INDEX,
                      delete_memory, list_memory, list_skills, read_instructions, read_memory,
                      read_skill, write_memory, write_memory_index)
+from .attachment_tools import UPLOAD_REQUEST_LIMIT, view_attachment
 from .checker import Checker, CheckerError
 from .embedding_schedule import EmbeddingSchedule
 from .embeddings import EmbeddingError
@@ -35,7 +36,7 @@ from .metrics import Metrics
 from .rules import KNOWN_CHECKS, QUOTE_KEYS, _quote_pair
 from .search import Map, Matches, SearchIndex, Status
 from .structured_documents import BaseChange, CanvasChange
-from .vault import MutationResult, RenamedFile, TextFile, TrashedFile, Vault, VaultError, _parts
+from .vault import FileRevision, MutationResult, RenamedFile, TextFile, TrashedFile, Vault, VaultError, _parts
 
 
 _READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -77,6 +78,11 @@ class FsrsEdit(TypedDict):
 
 FsrsQuery = FsrsList | FsrsRead | FsrsHistory
 FsrsMutation = FsrsQuery | FsrsEdit
+
+
+def _image_result(mime: str, data: bytes) -> CallToolResult:
+    image = ImageContent.model_validate({'type': 'image', 'mimeType': mime, 'data': b64encode(data).decode('ascii')})
+    return CallToolResult(content=[image])
 
 
 @contextmanager
@@ -193,6 +199,15 @@ def vault_server(
         with _tool_errors():
             return cast(dict[str, Any], vault.read(path) if content else vault.stat(path))
 
+    @server.tool(name='obsidian.attachment_view', description=(
+        'View a PNG, JPEG or PDF as an MCP image. '
+        'For a PDF, pass a page number from 1. The default is the first page.'
+    ), annotations=_READ_ONLY)
+    def attachment_view(path: str, page: int | None = None) -> CallToolResult:
+        with _tool_errors():
+            mime, image = view_attachment(vault, path, page)
+            return _image_result(mime, image)
+
     if excalidraw:
         @server.tool(name='obsidian.excalidraw_render', description=(
             'Render a saved Excalidraw drawing as PNG without Obsidian. '
@@ -200,10 +215,7 @@ def vault_server(
         ), annotations=_READ_ONLY)
         def excalidraw_render(path: str, width: int = DEFAULT_WIDTH) -> CallToolResult:
             with _tool_errors():
-                png = render_drawing(vault, path, width)
-                image = ImageContent.model_validate({'type': 'image', 'mimeType': 'image/png',
-                                                     'data': b64encode(png).decode('ascii')})
-                return CallToolResult(content=[image])
+                return _image_result('image/png', render_drawing(vault, path, width))
 
     graph = vault.graph
 
@@ -231,6 +243,14 @@ def vault_server(
             return {'media': graph.media(path)}
 
     if writable:
+        @server.tool(name='obsidian.attachment_write', description=(
+            'Create a PNG, JPEG or PDF from standard base64 data. '
+            'To replace one, pass expected_revision from obsidian.read with content set to false.'
+        ), annotations=_FILE_MUTATION)
+        def attachment_write(path: str, data_base64: str, expected_revision: str | None = None) -> FileRevision:
+            with _tool_errors():
+                return vault.write_attachment(path, data_base64, expected_revision)
+
         @server.tool(name='obsidian.write', description=(
             'Create a UTF-8 file if expected_revision is absent or null. '
             'Pass the current revision from obsidian.read to replace a file.'
@@ -598,7 +618,10 @@ def create_app(config: dict) -> Starlette:
                               skills_dir=skills_dir, memory_dir=memory_dir)
         if metrics is not None:
             server.middleware.append(metrics.observe_mcp)
-        app = server.streamable_http_app(stateless_http=True, json_response=True, transport_security=security)
+        app = server.streamable_http_app(
+            stateless_http=True, json_response=True, transport_security=security,
+            max_request_body_size=UPLOAD_REQUEST_LIMIT if writable else DEFAULT_MAX_REQUEST_BODY_SIZE,
+        )
         routes.append(Mount(f'/vaults/{name}', app=RequireBearer(app, token)))
         servers.append(server)
 

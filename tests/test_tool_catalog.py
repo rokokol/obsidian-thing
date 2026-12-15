@@ -1,6 +1,10 @@
+from base64 import b64decode, b64encode
 from hashlib import sha256
+from io import BytesIO
 
 import pytest
+from PIL import Image
+from pypdf import PdfWriter
 from starlette.testclient import TestClient
 
 from obsidian_thing.server import create_app
@@ -35,15 +39,15 @@ def rpc(tmp_path, monkeypatch):
     trash = tmp_path / 'trash'
     trash.mkdir(mode=0o700)
     monkeypatch.setenv('CATALOG_TOKEN', 'token')
-    config = {'vaults': {'v': {
-        'root': str(root), 'allowed': ['.'], 'token_env': 'CATALOG_TOKEN',
-        'writable': True, 'trash_dir': str(trash),
+    read_only = {'root': str(root), 'allowed': ['notes', 'AGENTS.md'], 'token_env': 'CATALOG_TOKEN'}
+    config = {'vaults': {'ro': read_only, 'v': {
+        **read_only, 'writable': True, 'trash_dir': str(trash),
         'embeddings': {'enabled': False, 'state_dir': str(state)},
         'integrations': {'fsrs_dictionary': True, 'excalidraw': True, 'iconic_offline': True},
     }}}
     with TestClient(create_app(config), base_url='http://localhost') as client:
-        def request(method, params):
-            response = client.post('/vaults/v/mcp', headers={
+        def request(method, params, *, vault='v'):
+            response = client.post(f'/vaults/{vault}/mcp', headers={
                 'Authorization': 'Bearer token',
                 'Accept': 'application/json, text/event-stream',
                 'MCP-Protocol-Version': '2025-11-25',
@@ -116,6 +120,99 @@ def test_links_direction_and_read_metadata(rpc):
                     'size_bytes': 5}
     text = data(request, 'obsidian.read', path='notes/other.md')
     assert text['content'] == '# Other\n'
+
+
+@pytest.mark.parametrize(('image_format', 'suffix', 'mime'), [
+    ('PNG', 'png', 'image/png'), ('JPEG', 'jpg', 'image/jpeg'),
+])
+def test_attachment_round_trip(rpc, image_format, suffix, mime):
+    request, root = rpc
+    path = f'notes/new.{suffix}'
+    buffer = BytesIO()
+    Image.new('RGB', (12, 9), 'red').save(buffer, format=image_format)
+    original = buffer.getvalue()
+    encoded = b64encode(original).decode('ascii')
+    saved = data(request, 'obsidian.attachment_write', path=path, data_base64=encoded)
+    assert (root / path).read_bytes() == original
+    info = data(request, 'obsidian.read', path=path, content=False)
+    assert saved['revision'] == info['revision'] == sha256(original).hexdigest()
+    result = call(request, 'obsidian.attachment_view', path=path)
+    assert result['content'] == [{'type': 'image', 'mimeType': mime, 'data': encoded}]
+
+    buffer = BytesIO()
+    Image.new('RGB', (9, 12), 'blue').save(buffer, format=image_format)
+    replacement = buffer.getvalue()
+    args = {'path': path, 'data_base64': b64encode(replacement).decode('ascii')}
+    for revision in (None, '0' * 64):
+        assert call(request, 'obsidian.attachment_write', **args, expected_revision=revision)['isError']
+        assert (root / path).read_bytes() == original
+    updated = data(request, 'obsidian.attachment_write', **args, expected_revision=info['revision'])
+    assert (root / path).read_bytes() == replacement
+    assert updated['revision'] == sha256(replacement).hexdigest()
+    assert call(request, 'obsidian.attachment_view', path=path, page=2)['isError']
+
+
+def test_attachment_pdf_page(rpc):
+    request, root = rpc
+    writer = PdfWriter()
+    writer.add_blank_page(150, 100)
+    writer.add_blank_page(100, 150)
+    buffer = BytesIO()
+    writer.write(buffer)
+    path = 'notes/book.pdf'
+    data(request, 'obsidian.attachment_write', path=path,
+         data_base64=b64encode(buffer.getvalue()).decode('ascii'))
+    assert (root / path).read_bytes() == buffer.getvalue()
+
+    for kwargs, landscape in (({}, True), ({'page': 2}, False)):
+        result = call(request, 'obsidian.attachment_view', path=path, **kwargs)
+        [block] = result['content']
+        assert block['type'] == 'image'
+        assert block['mimeType'] == 'image/png'
+        with Image.open(BytesIO(b64decode(block['data']))) as image:
+            image.load()
+            assert image.format == 'PNG'
+            assert (image.width > image.height) is landscape
+            assert max(image.size) <= 1600
+    for page in (0, 3):
+        assert call(request, 'obsidian.attachment_view', path=path, page=page)['isError']
+
+
+def test_attachment_rejects_bad_content_and_unsafe_paths(rpc):
+    request, root = rpc
+    outside = root.parent / 'outside.png'
+    buffer = BytesIO()
+    Image.new('RGB', (2, 2)).save(buffer, format='PNG')
+    png = buffer.getvalue()
+    outside.write_bytes(png)
+    (root / 'notes' / 'link.png').symlink_to(outside)
+    (root / 'notes' / '.hidden.png').write_bytes(png)
+    (root / 'private.png').write_bytes(png)
+    encoded = b64encode(png).decode('ascii')
+    revision = sha256(png).hexdigest()
+    for path in ('notes/link.png', '../outside.png', 'notes/.hidden.png', 'private.png'):
+        assert call(request, 'obsidian.attachment_view', path=path)['isError']
+        assert call(request, 'obsidian.attachment_write', path=path, data_base64=encoded,
+                    expected_revision=revision)['isError']
+    for path, payload in [('notes/bad.png', '!!!!'), ('notes/wrong.jpg', encoded),
+                          ('notes/wrong.pdf', encoded), ('notes/note.md', encoded),
+                          ('notes/large.png', b64encode(png + b'0' * (5 * 1024 * 1024)).decode('ascii'))]:
+        assert call(request, 'obsidian.attachment_write', path=path, data_base64=payload)['isError']
+        assert not (root / path).exists()
+    assert call(request, 'obsidian.attachment_view', path='notes/image.png')['isError']
+    assert outside.read_bytes() == png
+
+
+def test_attachment_view_does_not_require_write_or_excalidraw(rpc):
+    request, root = rpc
+    path = 'notes/new.png'
+    Image.new('RGB', (2, 2)).save(root / path)
+    tools = {tool['name'] for tool in request('tools/list', {}, vault='ro')['tools']}
+    assert 'obsidian.attachment_view' in tools
+    assert 'obsidian.attachment_write' not in tools
+    assert 'obsidian.excalidraw_render' not in tools
+    result = request('tools/call', {'name': 'obsidian.attachment_view', 'arguments': {'path': path}}, vault='ro')
+    assert result['content'][0]['type'] == 'image'
 
 
 def test_fsrs_request_union(rpc):

@@ -81,9 +81,9 @@
       </div>
 
       <div class="filters" data-filter-set role="group" aria-label="Filter tools" data-ru-aria-label="Фильтр инструментов">
-        <button class="button" type="button" data-filter="all" aria-pressed="true" data-ru="Все 23">All 23</button>
-        <button class="button" type="button" data-filter="always" aria-pressed="false" data-ru="Всегда 7">Always 7</button>
-        <button class="button" type="button" data-filter="writable" aria-pressed="false" data-ru="Запись 6">Writing 6</button>
+        <button class="button" type="button" data-filter="all" aria-pressed="true" data-ru="Все 25">All 25</button>
+        <button class="button" type="button" data-filter="always" aria-pressed="false" data-ru="Всегда 8">Always 8</button>
+        <button class="button" type="button" data-filter="writable" aria-pressed="false" data-ru="Запись 7">Writing 7</button>
         <button class="button" type="button" data-filter="integrations" aria-pressed="false" data-ru="Интеграции 4">Integrations 4</button>
         <button class="button" type="button" data-filter="search" aria-pressed="false" data-ru="Поиск 6">Search 6</button>
       </div>
@@ -95,7 +95,7 @@
 
       <div class="tool-group" data-group-table>
         <h2 data-ru="Всегда">Always</h2>
-        <p data-ru="Эти семь есть в любом волте. Каждый применяет allowlist, отказывает скрытым путям и симлинкам">These seven exist in every vault. Each one applies the allowlist and refuses hidden paths and symbolic links</p>
+        <p data-ru="Эти инструменты есть в любом волте. Каждый применяет allowlist, отказывает скрытым путям и симлинкам">These tools exist in every vault. Each one applies the allowlist and refuses hidden paths and symbolic links</p>
         <div class="table-wrap">
           <table>
             <caption data-ru="Инструменты чтения и инструкций">Reading and instruction tools</caption>
@@ -114,6 +114,7 @@
               <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.read</code></th><td><code>path</code>, <code>content</code></td><td data-ru="Текст и ревизия, либо только ревизия и размер">Text and revision, or only revision and size</td></tr>
               <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.links</code></th><td><code>path</code>, <code>direction</code></td><td data-ru="Исходящие, входящие или оба набора ссылок">Outgoing, incoming, or both sets of links</td></tr>
               <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.media</code></th><td><code>path</code></td><td data-ru="Вложения: путь, тип, размер. Не байты">The attachments: path, type, size. Never the bytes</td></tr>
+              <tr data-group="always"><th scope="row" class="tool-name"><code>obsidian.attachment_view</code></th><td><code>path</code>, <code>page</code></td><td data-ru="PNG, JPEG или страница PDF как изображение MCP">A PNG, JPEG or PDF page as an MCP image</td></tr>
             </tbody>
           </table>
         </div>
@@ -121,7 +122,7 @@
 
       <div class="tool-group" data-group-table>
         <h2 data-ru="Запись">Writing</h2>
-        <p data-ru="Шесть инструментов волта с &lt;code&gt;writable = true&lt;/code&gt;. &lt;code&gt;delete&lt;/code&gt; появляется, когда задана корзина. Инструменты памяти работают только со своим каталогом">Six tools for a vault with <code>writable = true</code>. <code>delete</code> appears when a trash is configured, and the memory tools work on the memory directory alone</p>
+        <p data-ru="Эти инструменты доступны при &lt;code&gt;writable = true&lt;/code&gt;. &lt;code&gt;delete&lt;/code&gt; требует корзину. Инструменты памяти работают только со своим каталогом">These tools need <code>writable = true</code>. The <code>delete</code> tool needs a trash directory. The memory tools work only in the memory directory</p>
         <div class="table-wrap">
           <table>
             <caption data-ru="Инструменты записи">Writing tools</caption>
@@ -134,6 +135,7 @@
             </thead>
             <tbody>
               <tr data-group="writable"><th scope="row" class="tool-name"><code>obsidian.write</code></th><td><code>path</code>, <code>content</code>, <code>expected_revision</code>, <code>all_warnings</code></td><td data-ru="Новая ревизия и предупреждения">The new revision and any warning</td></tr>
+              <tr data-group="writable"><th scope="row" class="tool-name"><code>obsidian.attachment_write</code></th><td><code>path</code>, <code>data_base64</code>, <code>expected_revision</code></td><td data-ru="Путь и ревизия сохранённого PNG, JPEG или PDF">The path and revision of the saved PNG, JPEG or PDF</td></tr>
               <tr data-group="writable"><th scope="row" class="tool-name"><code>obsidian.update</code></th><td><code>path</code>, <code>old</code>, <code>new</code>, <code>expected_revision</code></td><td data-ru="Новая ревизия после одной замены">The new revision after one replacement</td></tr>
               <tr data-group="writable"><th scope="row" class="tool-name"><code>obsidian.rename</code></th><td><code>path</code>, <code>new_name</code>, <code>expected_revision</code></td><td data-ru="Новый путь и документы, где правились ссылки">The new path, and the documents whose links changed</td></tr>
               <tr data-group="writable"><th scope="row" class="tool-name"><code>obsidian.delete</code></th><td><code>path</code>, <code>expected_revision</code></td><td data-ru="Путь и идентификатор корзины">The path and the trash identifier</td></tr>
@@ -173,7 +175,7 @@
         <p data-ru="Шесть инструментов волта с &lt;code&gt;state_dir&lt;/code&gt;. &lt;code&gt;related&lt;/code&gt; и &lt;code&gt;map&lt;/code&gt; требуют профиля эмбеддинга. &lt;code&gt;map&lt;/code&gt; сервер прячет от всех, кроме клиента плагина">Six tools for a vault with <code>state_dir</code>. <code>related</code> and <code>map</code> need an embedding profile, and the server hides <code>map</code> from every client except the plugin</p>
         <div class="callout">
           <span class="callout-title">obsidian.map</span>
-          <p data-ru="&lt;code&gt;obsidian.map&lt;/code&gt; не попадает в контекст агента. Сервер убирает его из &lt;code&gt;tools/list&lt;/code&gt; и отвечает на прямой вызов «Unknown tool». Так продолжается, пока клиент не пришлёт заголовок &lt;code&gt;X-Obsidian-Thing-Client: plugin&lt;/code&gt;. Заголовок посылает плагин, агент — нет. Поэтому плагин видит 23 инструмента, а агент — 22"><code>obsidian.map</code> never reaches an agent's context: the server drops it from <code>tools/list</code> and answers a direct call with <code>Unknown tool</code> unless the client sends <code>X-Obsidian-Thing-Client: plugin</code>. The plugin sends that header and an agent does not, so the map stays outside the model's context: the plugin sees 23 tools and an agent sees 22</p>
+          <p data-ru="Сервер показывает &lt;code&gt;obsidian.map&lt;/code&gt; только клиентам с заголовком &lt;code&gt;X-Obsidian-Thing-Client: plugin&lt;/code&gt;. Без него &lt;code&gt;tools/list&lt;/code&gt; не содержит инструмент, а прямой вызов возвращает &lt;code&gt;Unknown tool&lt;/code&gt;">The server exposes <code>obsidian.map</code> only to clients that send <code>X-Obsidian-Thing-Client: plugin</code>. Without the header, <code>tools/list</code> omits the tool. A direct call returns <code>Unknown tool</code></p>
         </div>
         <div class="table-wrap">
           <table>

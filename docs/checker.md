@@ -44,7 +44,9 @@ Set `protect_frontmatter = true` in a writable vault to check Markdown files bef
 
 A frontmatter block starts at the top of the file and uses `---` delimiter lines. Its YAML must be empty or a map of properties without duplicate keys. The guard rejects a change from valid to invalid frontmatter. It warns if a write removes valid frontmatter or leaves or introduces invalid frontmatter where there was no valid block before
 
-The guard does not require a header or particular properties. It does not enforce property types, preserve individual values or reformat the file
+If `read_obsidian` is enabled, the guard also reads the property types from `.obsidian/types.json`. It rejects a new or changed value that does not match its declared type. It supports text, number, checkbox, date, date and time, text lists, and tag lists. It accepts empty values and does not check properties without a recognized type or change existing values
+
+The guard does not require a header or particular properties. It does not reformat the file
 
 ## Example
 

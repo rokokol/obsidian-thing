@@ -1,6 +1,53 @@
 import pytest
 
 from obsidian_thing.rules import compare, scan
+from obsidian_thing.vault import Vault, VaultError
+
+
+def _property_vault(tmp_path, *, protect_frontmatter=True, read_obsidian=True):
+    settings = tmp_path / '.obsidian'
+    settings.mkdir()
+    (settings / 'types.json').write_text(
+        '{"types":{"label":"text","count":"number","ready":"checkbox",'
+        '"day":"date","time":"datetime","topics":"multitext","tags":"tags"}}', encoding='utf-8')
+    return Vault(tmp_path, ['.'], protect_frontmatter=protect_frontmatter, read_obsidian=read_obsidian)
+
+
+@pytest.mark.parametrize(('key', 'bad', 'good'), [
+    ('label', 'false', '"false"'),
+    ('count', 'true', '1.5'),
+    ('count', '"4"', '4'),
+    ('ready', 'no', 'false'),
+    ('day', '2026-02-29', '2028-02-29'),
+    ('time', '2026-12-19', '"2026-12-19T13:14:15"'),
+    ('topics', '[one, 2]', '[one, "2"]'),
+    ('tags', 'a', '[a]'),
+])
+def test_property_type_blocks_new_value_but_accepts_correct_value(tmp_path, key, bad, good):
+    vault = _property_vault(tmp_path)
+    with pytest.raises(VaultError, match=key):
+        vault.write('Note.md', f'---\n{key}: {bad}\n---\n', None)
+    assert not (tmp_path / 'Note.md').exists()
+    content = f'---\n{key}: {good}\nunknown: {{free: [form]}}\n---\n'
+    vault.write('Note.md', content, None)
+    assert vault.read('Note.md')['content'] == content
+
+
+def test_property_type_allows_untouched_legacy_value(tmp_path):
+    vault = _property_vault(tmp_path)
+    note = tmp_path / 'Note.md'
+    note.write_text('---\ncount: [old]\n---\nBody\n', encoding='utf-8')
+    revision = vault.read('Note.md')['revision']
+    result = vault.update('Note.md', 'Body', 'New body', revision)
+    with pytest.raises(VaultError, match='count'):
+        vault.update('Note.md', '[old]', '[new]', result['revision'])
+    vault.update('Note.md', '[old]', 'null', result['revision'])
+
+
+@pytest.mark.parametrize(('protect_frontmatter', 'read_obsidian'), [(False, True), (True, False)])
+def test_property_type_respects_vault_options(tmp_path, protect_frontmatter, read_obsidian):
+    vault = _property_vault(tmp_path, protect_frontmatter=protect_frontmatter, read_obsidian=read_obsidian)
+    vault.write('Note.md', '---\ncount: [old]\n---\n', None)
 
 
 OPTIONS: dict[str, object] = {

@@ -1,3 +1,4 @@
+import json
 import os
 import stat
 from collections.abc import Callable
@@ -10,7 +11,7 @@ from uuid import uuid4
 
 from .checker import Checker
 from .checker_context import build_context
-from .frontmatter import FrontmatterState, frontmatter_state
+from .frontmatter import FrontmatterState, frontmatter_nodes, property_errors
 from .links import Resolver
 from .rules import compare, structured_errors
 from .structured_documents import BaseChange, CanvasChange, edit_base, edit_canvas
@@ -581,16 +582,35 @@ class Vault:
             os.close(trash)
         return trash_id
 
-    @staticmethod
-    def _frontmatter_warnings(before: str | None, after: str) -> list[str]:
-        old = frontmatter_state(before or '')
-        new = frontmatter_state(after)
+    def _property_types(self) -> dict[str, str]:
+        if not self.read_obsidian:
+            return {}
+        path = '.obsidian/types.json'
+        try:
+            with self._open(self._read_parts(path)) as fd:
+                config = json.loads(self._read_text(path, fd)[0]['content'])
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, RecursionError):
+            raise VaultError(f'Cannot read property types from {path}') from None
+        types = config.get('types') if isinstance(config, dict) else None
+        if not isinstance(types, dict) or not all(isinstance(value, str) for value in types.values()):
+            raise VaultError(f'Invalid property types in {path}')
+        return types
+
+    def _frontmatter_warnings(self, before: str | None, after: str) -> list[str]:
+        old, old_nodes = frontmatter_nodes(before or '', typed=True)
+        new, new_nodes = frontmatter_nodes(after, typed=True)
         if new is FrontmatterState.INVALID:
             if old is FrontmatterState.VALID:
                 raise VaultError('The change would make the YAML frontmatter invalid')
             return ['The YAML frontmatter is invalid']
         if old is FrontmatterState.VALID and new is FrontmatterState.ABSENT:
             return ['The change removes the YAML frontmatter']
+        if new_nodes is not None and new_nodes.value:
+            errors = property_errors(old_nodes, new_nodes, self._property_types())
+            if errors:
+                raise VaultError('The change has invalid property values: ' + '; '.join(errors[:6]))
         return []
 
     def _validate_write(self, path: str, content: str, *, operation: str, before: str | None,

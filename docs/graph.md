@@ -35,13 +35,13 @@ Canvas file and group background paths match exact vault paths. The graph also r
 
 Bases contribute literal file references in `link()`, `file()`, `image()` and `.hasLink()`. The graph reads these calls in formulas, summaries and filters, including view filters. It checks view names in links such as `![[Table.base#Overview]]`. It does not evaluate formulas, infer paths from other strings or treat filter results as links
 
-## Delete or rename files
+## Rename and delete
 
-Both operations require a writable vault and `expected_revision`. Get the revision of a text file from `obsidian.read`. Use `content = false` in that tool for any file. It returns `path`, `revision` and `size_bytes`, not the file bytes
+Both operations require a writable vault and `expected_revision` from `obsidian.read`. End `path` in `/` for a folder. You cannot rename or delete a path that the allowlist names directly, or a folder that contains such a path
 
-- `obsidian.delete(path, expected_revision)` refuses if links from other visible documents would lose their file target. A self-link is removed with the note. A Media Gallery folder selector does not link to an individual member. The tool needs a configured trash directory
-- `obsidian.rename(path, new_name, expected_revision)` keeps the directory and file extension. It does not overwrite an existing file. It updates links to the old name and returns the new revision and a list of changed documents. It refuses if a link cannot be edited safely or if the new name would change other link targets or anchors
+- `obsidian.rename(path, new_name, expected_revision)` keeps the same parent and preserves a file's extension. Pass a plain `new_name` without a slash. Rename does not overwrite an existing path. It updates visible links and returns the new revision and changed documents. It refuses if an edit cannot preserve a link target, anchor, or gallery selection
+- `obsidian.delete(path, expected_revision)` needs a configured trash directory. It refuses to delete a file if a link from another visible document would lose its target. A Media Gallery folder selector does not link to an individual member. Delete accepts only empty folders. Hidden entries and symlinks count as contents
 
-Both operations refuse if they cannot inspect a visible Markdown, Canvas or Base file. They do not read or change paths outside the allowlist. You cannot delete or rename a path listed directly in the allowlist
+Link checks refuse an operation if they cannot inspect a visible Markdown, Canvas or Base file. Folder rename and delete need a file system that supports a move without replacement
 
 Rename checks the proposed edits against configured write rules before it publishes them. It stages the edits and tries to restore files if a write fails. A crash can interrupt a rename. One server process serializes MCP mutations, but it cannot lock out Obsidian or other writers

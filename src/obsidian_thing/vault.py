@@ -1,12 +1,14 @@
+import ctypes
 import json
 import os
 import stat
+import sys
 from collections.abc import Callable
 from contextlib import ExitStack, contextmanager, suppress
 from hashlib import file_digest, sha256
 from pathlib import Path
 from threading import Lock
-from typing import NotRequired, TypedDict
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 from uuid import uuid4
 
 from .checker import Checker
@@ -15,6 +17,9 @@ from .frontmatter import FrontmatterState, frontmatter_nodes, property_errors
 from .links import Resolver
 from .rules import compare, structured_errors
 from .structured_documents import BaseChange, CanvasChange, edit_base, edit_canvas
+
+if TYPE_CHECKING:
+    from .graph import RenamePlan
 
 
 class FileRevision(TypedDict):
@@ -38,6 +43,10 @@ class FileInfo(FileRevision):
     size_bytes: int
 
 
+class FolderInfo(FileRevision):
+    entries: NotRequired[list[str]]
+
+
 class RenamedFile(FileRevision):
     previous_path: str
     updated: list[MutationResult]
@@ -53,6 +62,16 @@ def _parts(path: str, *, obsidian: bool = False) -> tuple[str, ...]:
                                           for index, part in enumerate(parts)):
         raise VaultError('Use a non-hidden path relative to the vault root')
     return parts
+
+
+def _rename_directory(src: str, dest: str, source_fd: int, dest_fd: int) -> None:
+    libc = ctypes.CDLL(None, use_errno=True)
+    symbol = {'linux': ('renameat2', 1), 'darwin': ('renameatx_np', 4)}.get(sys.platform)
+    if symbol is None or (rename := getattr(libc, symbol[0], None)) is None:
+        raise VaultError('This system cannot rename a folder without overwriting an existing path')
+    if rename(source_fd, os.fsencode(src), dest_fd, os.fsencode(dest), symbol[1]) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), dest)
 
 
 def _agent_path(path: str) -> tuple[str, ...]:
@@ -264,6 +283,49 @@ class Vault:
         except OSError:
             raise VaultError('The file does not exist or is not accessible') from None
 
+    def _folder_parts(self, path: str) -> tuple[str, ...]:
+        if not path.endswith('/'):
+            raise VaultError('End a folder path in /')
+        if path == './' and self.rules.get(()):
+            return ()
+        parts = self._allowed_parts(path[:-1])
+        if not any(self.rules.get(parts[:i]) for i in range(len(parts) + 1)):
+            raise VaultError('The folder is not allowed')
+        return parts
+
+    def _protect_folder_allowlist(self, parts: tuple[str, ...]) -> None:
+        if any(rule[:len(parts)] == parts for rule in self.rules):
+            raise VaultError('The folder contains or names an allowlist entry')
+
+    @staticmethod
+    def _folder_revision(fd: int, expected: str | None = None) -> str:
+        item = os.fstat(fd)
+        stamp = ('folder', item.st_dev, item.st_ino, item.st_mtime_ns, item.st_ctime_ns)
+        revision = sha256(repr(stamp).encode('ascii')).hexdigest()
+        if expected is not None and revision != expected:
+            raise VaultError('The revision does not match; inspect the folder again')
+        return revision
+
+    def read_folder(self, path: str, *, content: bool = True) -> FolderInfo:
+        parts = self._folder_parts(path)
+        try:
+            with self._directory(parts) as fd:
+                revision = self._folder_revision(fd)
+                result: FolderInfo = {'path': path, 'revision': revision}
+                if content:
+                    entries = []
+                    for name in os.listdir(fd):
+                        if name.startswith('.'):
+                            continue
+                        mode = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
+                        if stat.S_ISDIR(mode) or stat.S_ISREG(mode):
+                            entries.append('/'.join((*parts, name)) + ('/' if stat.S_ISDIR(mode) else ''))
+                    self._folder_revision(fd, revision)
+                    result['entries'] = sorted(entries)
+                return result
+        except OSError:
+            raise VaultError('The folder does not exist or is not accessible') from None
+
     def file_size(self, path: str) -> int:
         parts = self._allowed_parts(path)
         try:
@@ -315,7 +377,26 @@ class Vault:
             raise VaultError('The file does not exist or is not accessible') from None
         return {'path': path, 'revision': revision, 'size_bytes': size}
 
-    def write(self, path: str, content: str, expected_revision: str | None) -> MutationResult:
+    def write(self, path: str, content: str | None, expected_revision: str | None) -> MutationResult:
+        if path.endswith('/'):
+            if content is not None or expected_revision is not None:
+                raise VaultError('Omit content and expected_revision to create a folder')
+            parts = self._folder_parts(path)
+            if not parts:
+                raise VaultError('The root folder already exists')
+            try:
+                with self._mutation_lock, self._directory(parts[:-1]) as parent:
+                    os.mkdir(parts[-1], dir_fd=parent)
+                    with self._entry(parent, parts[-1]) as fd:
+                        if not stat.S_ISDIR(os.fstat(fd).st_mode):
+                            raise VaultError('The new path no longer names a folder')
+                        return {'path': path, 'revision': self._folder_revision(fd)}
+            except FileExistsError:
+                raise VaultError('The path already exists') from None
+            except OSError:
+                raise VaultError('Cannot create this folder; check its parent') from None
+        if content is None:
+            raise VaultError('Pass content to write a file')
         return self._write(self._allowed_parts(path), path, content, expected_revision, note_checks=True)
 
     def write_attachment(self, path: str, data_base64: str, expected_revision: str | None) -> FileRevision:
@@ -431,18 +512,30 @@ class Vault:
             raise VaultError('Cannot parse or serialize the plugin settings') from error
 
     def delete(self, path: str, expected_revision: str, trash_dir: Path) -> TrashedFile:
-        parts = self._allowed_parts(path)
-        if parts in self.rules:
+        folder = path.endswith('/')
+        parts = self._folder_parts(path) if folder else self._allowed_parts(path)
+        if folder:
+            self._protect_folder_allowlist(parts)
+        elif parts in self.rules:
             raise VaultError('Cannot delete a path named in the allowlist')
         name = parts[-1]
         try:
             with self._mutation_lock, self._directory(parts[:-1]) as parent:
-                self._binary_revision(parent, name, expected_revision)
-                self.graph.check_removal(path)
-                self._binary_revision(parent, name, expected_revision)
-                trash_id = self._move_to_trash(parent, name, path, trash_dir)
+                if folder:
+                    with self._entry(parent, name) as fd:
+                        if not stat.S_ISDIR(os.fstat(fd).st_mode):
+                            raise VaultError('The path must name a folder')
+                        self._folder_revision(fd, expected_revision)
+                        if os.listdir(fd):
+                            raise VaultError('Only an empty folder can be deleted')
+                        trash_id = self._move_to_trash(parent, name, path, trash_dir, empty_folder=fd)
+                else:
+                    self._binary_revision(parent, name, expected_revision)
+                    self.graph.check_removal(path)
+                    self._binary_revision(parent, name, expected_revision)
+                    trash_id = self._move_to_trash(parent, name, path, trash_dir)
         except OSError:
-            raise VaultError('Cannot move this file to the trash; check the directory and mount') from None
+            raise VaultError('Cannot move this path to the trash; check the directory and mount') from None
         return {'path': path, 'revision': expected_revision, 'trash_id': trash_id}
 
     def _binary_revision(self, parent: int, name: str, expected: str | None = None) -> tuple[str, int, int]:
@@ -456,20 +549,33 @@ class Vault:
             return revision, info.st_mode, info.st_size
 
     def rename(self, path: str, new_name: str, expected_revision: str) -> RenamedFile:
-        parts = self._allowed_parts(path)
-        if parts in self.rules:
+        folder = path.endswith('/')
+        parts = self._folder_parts(path) if folder else self._allowed_parts(path)
+        if folder:
+            self._protect_folder_allowlist(parts)
+        elif parts in self.rules:
             raise VaultError('Cannot rename a path named in the allowlist')
         names = _parts(new_name)
         if len(names) != 1 or new_name != new_name.strip() or any(ord(char) < 32 for char in new_name):
-            raise VaultError('Pass a file name, not a path')
+            raise VaultError('Pass a plain name, not a path')
         name = parts[-1]
-        if name == new_name or Path(name).suffix.lower() != Path(new_name).suffix.lower():
-            raise VaultError('Rename must change the name and keep the file extension')
-        new_path = '/'.join((*parts[:-1], new_name))
-        self._allowed_parts(new_path)
+        if name == new_name or (not folder and Path(name).suffix.lower() != Path(new_name).suffix.lower()):
+            raise VaultError('Rename must change the name and keep any file extension')
+        new_path = '/'.join((*parts[:-1], new_name)) + ('/' if folder else '')
+        if folder:
+            self._protect_folder_allowlist(self._folder_parts(new_path))
+        else:
+            self._allowed_parts(new_path)
         try:
-            with self._mutation_lock, self._directory(parts[:-1]) as parent:
-                self._binary_revision(parent, name, expected_revision)
+            with self._mutation_lock, self._directory(parts[:-1]) as parent, ExitStack() as stack:
+                folder_fd = None
+                if folder:
+                    folder_fd = stack.enter_context(self._entry(parent, name))
+                    if not stat.S_ISDIR(os.fstat(folder_fd).st_mode):
+                        raise VaultError('The path must name a folder')
+                    self._folder_revision(folder_fd, expected_revision)
+                else:
+                    self._binary_revision(parent, name, expected_revision)
                 try:
                     os.stat(new_name, dir_fd=parent, follow_symlinks=False)
                 except FileNotFoundError:
@@ -477,17 +583,18 @@ class Vault:
                 else:
                     raise VaultError('The new path already exists')
                 plan = self.graph.plan_rename(path, new_path)
-                return self._apply_rename(parent, name, new_name, path, new_path, expected_revision, plan)
+                if folder_fd is not None:
+                    self._folder_revision(folder_fd, expected_revision)
+                return self._apply_rename(parent, name, new_name, path, new_path, expected_revision, plan, folder_fd)
         except OSError:
-            raise VaultError('Cannot rename this file or update its references') from None
+            raise VaultError('Cannot rename this path or update its references') from None
 
     def _apply_rename(self, parent: int, name: str, new_name: str, path: str, new_path: str,
-                      revision: str, plan: dict[str, tuple[TextFile, str]]) -> RenamedFile:
-        overlay = {new_path: ''}
-        overlay.update({new_path if source == path else source: text for source, (_, text) in plan.items()})
-        if path not in plan and path.lower().endswith(('.md', '.base')):
-            overlay[new_path] = self.read(path)['content']
-        resolver = Resolver(self, overlay, removed=frozenset({path}))
+                      revision: str, plan: 'RenamePlan', folder_fd: int | None) -> RenamedFile:
+        def target(source: str) -> str:
+            if source == path or (folder_fd is not None and source.startswith(path)):
+                return new_path + source[len(path):]
+            return source
         updated: list[MutationResult] = []
         staged: list[tuple[str, int, str, str, str]] = []
         retain: set[str] = set()
@@ -499,10 +606,10 @@ class Vault:
                     with suppress(FileNotFoundError):
                         os.unlink(temporary, dir_fd=fd)
 
-            for source, (note, content) in plan.items():
-                destination = new_path if source == path else source
+            for source, (note, content) in plan.changes.items():
+                destination = target(source)
                 data, warnings = self._validate_write(destination, content, operation='update',
-                                                      before=note['content'], resolver=resolver)
+                                                      before=note['content'], resolver=plan.resolver)
                 source_parts = self._allowed_parts(source)
                 fd = parent if source == path else stack.enter_context(self._directory(source_parts[:-1]))
                 entry = source_parts[-1]
@@ -521,17 +628,24 @@ class Vault:
                 stack.callback(cleanup, fd, backup)
                 staged.append((source, fd, entry, temporary, backup))
 
-            self._binary_revision(parent, name, revision)
             for source, fd, entry, _, _ in staged:
-                self._binary_revision(fd, entry, plan[source][0]['revision'])
-            os.link(renamed_stage, new_name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+                self._binary_revision(fd, entry, plan.changes[source][0]['revision'])
+            if folder_fd is None:
+                self._binary_revision(parent, name, revision)
+                os.link(renamed_stage, new_name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+            else:
+                source_info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                if not os.path.samestat(source_info, os.fstat(folder_fd)):
+                    raise VaultError('The folder changed before rename')
+                _rename_directory(name, new_name, parent, parent)
             applied: list[tuple[str, int, str, str, str]] = []
             try:
                 for item in staged:
                     _, fd, entry, temporary, _ = item
                     os.replace(temporary, entry, src_dir_fd=fd, dst_dir_fd=fd)
                     applied.append(item)
-                os.unlink(name, dir_fd=parent)
+                if folder_fd is None:
+                    os.unlink(name, dir_fd=parent)
             except OSError:
                 recovery: list[str] = []
                 for source, fd, entry, _, backup in reversed(applied):
@@ -539,19 +653,25 @@ class Vault:
                         os.replace(backup, entry, src_dir_fd=fd, dst_dir_fd=fd)
                     except OSError:
                         retain.add(backup)
-                        recovery.append(str(Path(source).with_name(backup)))
+                        recovery.append(str(Path(target(source)).with_name(backup)))
                 if not recovery:
                     try:
-                        os.unlink(new_name, dir_fd=parent)
-                    except OSError:
+                        if folder_fd is None:
+                            os.unlink(new_name, dir_fd=parent)
+                        else:
+                            _rename_directory(new_name, name, parent, parent)
+                    except (OSError, VaultError):
                         recovery.append(new_path)
                 if recovery:
                     raise VaultError('Cannot roll back rename. Check: ' + ', '.join(recovery)) from None
                 raise
+        if folder_fd is not None:
+            new_revision = self._folder_revision(folder_fd)
         return {'previous_path': path, 'path': new_path, 'revision': new_revision, 'updated': updated}
 
     @staticmethod
-    def _move_to_trash(parent: int, name: str, path: str, trash_dir: Path) -> str:
+    def _move_to_trash(parent: int, name: str, path: str, trash_dir: Path,
+                       *, empty_folder: int | None = None) -> str:
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
         trash = os.open(trash_dir, flags)
         try:
@@ -569,14 +689,38 @@ class Vault:
                             file.write(os.fsencode(path))
                             file.flush()
                             os.fsync(file.fileno())
-                        os.rename(name, 'file', src_dir_fd=parent, dst_dir_fd=entry)
-                    except OSError:
-                        os.unlink('path', dir_fd=entry)
+                        if empty_folder is None:
+                            os.rename(name, 'file', src_dir_fd=parent, dst_dir_fd=entry)
+                        else:
+                            with suppress(FileNotFoundError):
+                                source = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                                if not os.path.samestat(source, os.fstat(empty_folder)):
+                                    raise VaultError('The folder changed before deletion')
+                            _rename_directory(name, 'file', parent, entry)
+                            try:
+                                moved = os.stat('file', dir_fd=entry, follow_symlinks=False)
+                                valid = os.path.samestat(moved, os.fstat(empty_folder)) and not os.listdir(empty_folder)
+                            except OSError:
+                                valid = False
+                            if not valid:
+                                try:
+                                    _rename_directory('file', name, entry, parent)
+                                except (VaultError, OSError):
+                                    raise VaultError(f'Cannot restore the changed entry from trash {trash_id}') from None
+                                raise VaultError('The folder changed before deletion')
+                    except (OSError, VaultError) as error:
+                        try:
+                            os.stat('file', dir_fd=entry, follow_symlinks=False)
+                        except FileNotFoundError:
+                            os.unlink('path', dir_fd=entry)
+                        else:
+                            raise VaultError(f'Check trash entry {trash_id}: {error}') from None
                         raise
                 finally:
                     os.close(entry)
-            except OSError:
-                os.rmdir(trash_id, dir_fd=trash)
+            except (OSError, VaultError):
+                with suppress(OSError):
+                    os.rmdir(trash_id, dir_fd=trash)
                 raise
         finally:
             os.close(trash)

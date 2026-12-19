@@ -1007,6 +1007,71 @@ path: notes
     asyncio.run(check())
 
 
+def test_existing_tools_manage_folders(endpoint):
+    url, root = endpoint
+    notes = root / 'first' / 'notes'
+
+    async def run():
+        async with (
+            httpx.AsyncClient(headers={'Authorization': 'Bearer first'}) as client,
+            Client(streamable_http_client(f'{url}/first/mcp', http_client=client), mode='2026-07-28') as session,
+        ):
+            async def call(tool, path, **kwargs):
+                return await session.call_tool(f'obsidian.{tool}', {'path': path, **kwargs})
+
+            async def ok(tool, path, **kwargs):
+                result = await call(tool, path, **kwargs)
+                assert not result.is_error, result.content
+                return result.structured_content
+
+            assert (await call('write', 'notes/no-content.md')).is_error
+            assert (await call('write', 'notes/bad/', content='text')).is_error
+            assert (await call('write', 'notes//')).is_error
+            assert (await call('read', 'notes/link.md/')).is_error
+            (notes / 'folder-link').symlink_to('..', target_is_directory=True)
+            assert (await call('read', 'notes/folder-link/')).is_error
+            assert 'notes/folder-link/' not in (await ok('read', 'notes/'))['entries']
+            created = await ok('write', 'notes/Old/')
+            assert (await ok('read', 'notes/Old/'))['entries'] == []
+            assert (await call('write', 'notes/Old/')).is_error
+            await ok('write', 'notes/Old/nested/')
+            await ok('write', 'notes/Old/Target.md', content='[[notes/Old/nested/Other#Other]]\n')
+            await ok('write', 'notes/Old/nested/Other.md', content='# Other\n\n[[../Target]]\n')
+            await ok('write', 'notes/reference.md', content='[[notes/Old/Target]]\n')
+            current = await ok('read', 'notes/Old/')
+            assert current['entries'] == ['notes/Old/Target.md', 'notes/Old/nested/']
+            assert current['revision'] != created['revision']
+            assert (await call('rename', 'notes/Old/', new_name='New',
+                               expected_revision=created['revision'])).is_error
+            assert (await call('delete', 'notes/Old/', expected_revision=current['revision'])).is_error
+            assert (await call('rename', 'notes/', new_name='Different',
+                               expected_revision=(await ok('read', 'notes/'))['revision'])).is_error
+            await ok('write', 'notes/Taken/')
+            assert (await call('rename', 'notes/Old/', new_name='Taken',
+                               expected_revision=current['revision'])).is_error
+            renamed = await ok('rename', 'notes/Old/', new_name='New', expected_revision=current['revision'])
+            assert renamed['path'] == 'notes/New/'
+            assert not (notes / 'Old').exists()
+            for source, target in [('notes/reference.md', 'notes/New/Target.md'),
+                                   ('notes/New/Target.md', 'notes/New/nested/Other.md')]:
+                edges = (await ok('links', source, direction='out'))['links']
+                assert [(edge['status'], edge['resolved']) for edge in edges] == [('resolved', [target])]
+            assert (notes / 'New' / 'nested' / 'Other.md').read_text() == '# Other\n\n[[../Target]]\n'
+            assert (await ok('read', 'notes/New/', content=False))['revision'] == renamed['revision']
+            await ok('write', 'notes/Empty/')
+            (notes / 'Empty' / '.hidden').touch()
+            nonempty = await ok('read', 'notes/Empty/')
+            assert nonempty['entries'] == []
+            assert (await call('delete', 'notes/Empty/', expected_revision=nonempty['revision'])).is_error
+            (notes / 'Empty' / '.hidden').unlink()
+            empty = await ok('read', 'notes/Empty/')
+            trashed = await ok('delete', 'notes/Empty/', expected_revision=empty['revision'])
+            assert not (notes / 'Empty').exists()
+            assert (root / 'trash' / trashed['trash_id'] / 'file').is_dir()
+
+    asyncio.run(run())
+
+
 def test_delete_moves_current_text_to_trash(endpoint):
     url, directory = endpoint
     path = 'notes/same.md'

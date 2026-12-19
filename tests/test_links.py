@@ -170,32 +170,56 @@ def test_graph_matches_normalized_paths_but_keeps_ambiguity(tmp_path):
     assert rows['[absolute](/notes/same.md)']['resolved'] == ['notes/same.md']
 
 
-def test_rename_rolls_back_if_a_reference_cannot_be_replaced(tmp_path, monkeypatch):
+@pytest.mark.parametrize('folder', [False, True])
+def test_rename_rolls_back_if_a_reference_cannot_be_replaced(tmp_path, monkeypatch, folder):
     vault = make_vault(tmp_path)
     directory = vault.root / 'notes'
     target = directory / 'target.md'
+    if folder:
+        (directory / 'old').mkdir()
+        moved = directory / 'old' / target.name
+        target.rename(moved)
+        target = moved
+        path, new_name, link = 'notes/old/', 'new', '[[old/target]]'
+        revision = vault.read_folder(path)['revision']
+    else:
+        path, new_name, link = 'notes/target.md', 'new.md', '[[target]]'
+        revision = vault.stat(path)['revision']
     original = target.read_bytes()
     for name in ('a.md', 'z.md'):
-        (directory / name).write_text('[[target]]')
+        (directory / name).write_text(link)
     before = sorted(path.name for path in directory.iterdir())
     replace = os.replace
     applied = []
 
     def fail_on_second_note(source, destination, **kwargs):
         if destination == 'z.md':
-            assert (directory / 'a.md').read_text() != '[[target]]'
-            assert (directory / 'new.md').exists()
+            assert (directory / 'a.md').read_text() != link
+            assert (directory / new_name).exists()
             raise OSError('synthetic failure')
         applied.append(destination)
         return replace(source, destination, **kwargs)
 
     monkeypatch.setattr(os, 'replace', fail_on_second_note)
     with pytest.raises(VaultError, match='Cannot rename'):
-        vault.rename('notes/target.md', 'new.md', vault.stat('notes/target.md')['revision'])
+        vault.rename(path, new_name, revision)
     assert applied == ['a.md', 'a.md']
     assert sorted(path.name for path in directory.iterdir()) == before
     assert target.read_bytes() == original
-    assert all((directory / name).read_text() == '[[target]]' for name in ('a.md', 'z.md'))
+    assert all((directory / name).read_text() == link for name in ('a.md', 'z.md'))
+
+
+def test_folder_rename_refuses_to_change_gallery_membership(tmp_path):
+    vault = make_vault(tmp_path)
+    directory = vault.root / 'notes'
+    (directory / 'album').mkdir()
+    (directory / 'album' / 'image.png').touch()
+    (directory / 'gallery.md').write_text('```media-gallery\npath: notes/album\n```\n')
+    assert [item['path'] for item in vault.graph.media('notes/gallery.md')] == ['notes/album/image.png']
+    with pytest.raises(VaultError, match='change link resolution'):
+        vault.rename('notes/album/', 'new', vault.read_folder('notes/album/')['revision'])
+    assert (directory / 'album' / 'image.png').is_file()
+    assert not (directory / 'new').exists()
 
 
 def test_overlay_hides_stale_disk_content(tmp_path):

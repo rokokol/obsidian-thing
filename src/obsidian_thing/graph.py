@@ -1,7 +1,7 @@
 import json
 import re
 from collections.abc import Iterator
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from mimetypes import guess_type
 from posixpath import dirname, relpath
 from threading import Lock
@@ -32,6 +32,12 @@ _GALLERY_FOLDER = re.compile(r'path\s*:\s*(\S.*)', re.IGNORECASE)
 _GALLERY_ROOT = {'.', '/', '*', '**'}
 
 LinkStatus = Literal['resolved', 'unresolved', 'ambiguous', 'unresolved_anchor', 'ambiguous_anchor', 'external']
+
+
+@dataclass
+class RenamePlan:
+    changes: dict[str, tuple[TextFile, str]]
+    resolver: Resolver
 
 
 class Edge(TypedDict):
@@ -339,12 +345,17 @@ class LinkGraph:
             links.extend(_resolve(resolver, source, edges, destination=path))
         return {'links': links, 'skipped': skipped}
 
-    def plan_rename(self, path: str, new_path: str) -> dict[str, tuple[TextFile, str]]:
+    def plan_rename(self, path: str, new_path: str) -> RenamePlan:
         before = Resolver(self.vault)
         files = before.files()
-        overlay = {new_path: ''}
-        after = Resolver(self.vault, overlay, removed=frozenset({path}))
+        folder = path.endswith('/')
+        moves = ({item: new_path + item[len(path):] for item in before.files_in(path[:-1], recursive=True)}
+                 if folder else {path: new_path})
+        overlay = dict.fromkeys(moves.values(), '')
+        after = Resolver(self.vault, overlay, removed=frozenset(moves))
         plan: dict[str, tuple[TextFile, str]] = {}
+        if not moves:
+            return RenamePlan(plan, after)
         anchors: list[tuple[str, str, str]] = []
         for source in files:
             if not self._is_source(source):
@@ -354,12 +365,20 @@ class LinkGraph:
                 links = self._extract(note)
             except VaultError as error:
                 raise VaultError(f'Cannot verify backlinks in {source}: {error}') from None
-            next_source = new_path if source == path else source
-            changes = [edge for edge in links if edge.target and edge.syntax != 'gallery_path' and
-                       not _external(edge) and _destinations(before, source, edge) == [path]]
-            content = _rewrite_links(note['content'], source, next_source, new_path, changes)
+            next_source = moves.get(source, source)
+            changes = []
+            for edge in links:
+                if not edge.target or edge.syntax == 'gallery_path' or _external(edge):
+                    continue
+                targets = _destinations(before, source, edge)
+                if len(targets) != 1 or targets[0] not in moves:
+                    continue
+                destination = moves[targets[0]]
+                if not folder or _destinations(after, next_source, edge) != [destination]:
+                    changes.append((edge, destination))
+            content = _rewrite_links(note['content'], source, next_source, changes)
             replaced = _document_links(next_source, content, media_gallery=self.vault.media_gallery) if changes else links
-            if _path_connections(before, source, links, rename=(path, new_path)) != _path_connections(after, next_source, replaced):
+            if _path_connections(before, source, links, moves=moves) != _path_connections(after, next_source, replaced):
                 raise VaultError(f'The new name would change link resolution in {source}')
             for edge in links:
                 if edge.anchor and not _external(edge):
@@ -370,14 +389,14 @@ class LinkGraph:
                 if _is_note(source) and frontmatter_nodes(note['content'])[1] is not None and frontmatter_nodes(content)[1] is None:
                     raise VaultError(f'The new name would damage properties in {source}')
                 plan[source] = (note, content)
-            if changes or source == path:
+            if changes or source in moves:
                 overlay[next_source] = content
         for source, destination, anchor in anchors:
-            if destination == path or destination in plan:
-                next_destination = new_path if destination == path else destination
+            if destination in moves or destination in plan:
+                next_destination = moves.get(destination, destination)
                 if before.anchor_count(destination, anchor) != after.anchor_count(next_destination, anchor):
                     raise VaultError(f'The new name would change anchor resolution in {source}')
-        return plan
+        return RenamePlan(plan, after)
 
     def check_removal(self, path: str) -> None:
         backlinks = self.incoming(path)
@@ -404,7 +423,7 @@ class LinkGraph:
 
 
 def _path_connections(resolver: Resolver, source: str, links: tuple[Link, ...],
-                      *, rename: tuple[str, str] | None = None) -> list[tuple[object, ...]]:
+                      *, moves: dict[str, str] | None = None) -> list[tuple[object, ...]]:
     results: list[tuple[object, ...]] = []
     for edge in links:
         if edge.syntax == 'gallery_path':
@@ -413,9 +432,8 @@ def _path_connections(resolver: Resolver, source: str, links: tuple[Link, ...],
             files = []
         else:
             files = _destinations(resolver, source, edge)
-        if rename is not None:
-            old, new = rename
-            files = [new if target == old else target for target in files]
+        if moves is not None:
+            files = [moves.get(target, target) for target in files]
         results.append((edge.origin, edge.property_key, edge.embed, edge.anchor, tuple(sorted(files))))
     return results
 
@@ -430,9 +448,9 @@ def _apply_link_edits(text: str, source: str, edits: dict[int, tuple[str, str]])
     return text
 
 
-def _rewrite_links(text: str, source: str, next_source: str, destination: str, links: list[Link]) -> str:
+def _rewrite_links(text: str, source: str, next_source: str, links: list[tuple[Link, str]]) -> str:
     grouped: dict[Scalar | None, dict[int, tuple[str, str]]] = {}
-    for edge in links:
+    for edge, destination in links:
         if edge.offset is None or (edge.scalar is not None and not edge.scalar.editable):
             raise VaultError(f'Cannot locate a link safely in {source}: {edge.raw}')
         edits = grouped.setdefault(edge.scalar, {})

@@ -193,10 +193,14 @@ def vault_server(
     @server.tool(name='obsidian.read', description=(
         'Read a UTF-8 text file and return its revision. '
         'Set content to false to read the revision and size without bytes. '
-        'That mode accepts a binary file.'
+        'That mode accepts a binary file. '
+        'A path that ends in / lists the immediate entries of a folder. '
+        'Set content to false to return only its path and revision.'
     ), annotations=_READ_ONLY)
     def read(path: str, content: bool = True) -> dict[str, Any]:
         with _tool_errors():
+            if path.endswith('/'):
+                return cast(dict[str, Any], vault.read_folder(path, content=content))
             return cast(dict[str, Any], vault.read(path) if content else vault.stat(path))
 
     @server.tool(name='obsidian.attachment_view', description=(
@@ -253,9 +257,10 @@ def vault_server(
 
         @server.tool(name='obsidian.write', description=(
             'Create a UTF-8 file if expected_revision is absent or null. '
-            'Pass the current revision from obsidian.read to replace a file.'
+            'Pass the current revision from obsidian.read to replace a file. '
+            'To create an empty folder, end the path in / and omit content and expected_revision.'
         ), annotations=_FILE_MUTATION)
-        def write(path: str, content: str, expected_revision: str | None = None,
+        def write(path: str, content: str = cast(str, None), expected_revision: str | None = None,
                   all_warnings: bool = False) -> MutationResult:
             with _tool_errors():
                 return _with_limit(vault.write(path, content, expected_revision), all_warnings)
@@ -331,7 +336,8 @@ def vault_server(
 
     if writable:
         @server.tool(name='obsidian.rename', description=(
-            'Rename a file in its directory and update visible links. '
+            'Rename a file or folder in its parent and update visible links. '
+            'End a folder path in / and pass a plain new_name. '
             'Pass the current revision from obsidian.read.'
         ), annotations=_FILE_MUTATION)
         def rename(path: str, new_name: str, expected_revision: str) -> RenamedFile:
@@ -340,7 +346,8 @@ def vault_server(
 
     if writable and trash_dir is not None:
         @server.tool(name='obsidian.delete', description=(
-            'Move an unreferenced file to the configured trash. '
+            'Move an unreferenced file or an empty folder to the configured trash. '
+            'End a folder path in /. '
             'Pass the current revision from obsidian.read.'
         ), annotations=_FILE_MUTATION)
         def delete(path: str, expected_revision: str) -> TrashedFile:

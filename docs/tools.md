@@ -35,12 +35,14 @@ The agent paths come from the `agents` table. See [vault instructions, skills an
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `obsidian.read` | `path`, `content = true` | `path`, `content` and `revision` of a UTF-8 file, or `path`, `revision` and `size_bytes` when `content` is false |
+| `obsidian.read` | `path`, `content = true` | `path`, `revision` and text, byte size, or folder entries, as described below |
 | `obsidian.links` | `path`, `direction = "both"` | `links` from the file, or `links` and `skipped` that point to it |
 | `obsidian.media` | `path` | `media`: the local attachments that the document links, with `path`, `mime_type` and `size_bytes` |
 | `obsidian.attachment_view` | `path`, `page = null` | A PNG, JPEG or PDF page as MCP image content |
 
-A revision is the SHA-256 of the file bytes. The read limit is 1 MiB for a text file. The tool refuses a non-UTF-8 file or a file with a NUL byte. Set `content = false` to read the revision and size of a binary file without its bytes
+A file revision is the SHA-256 of its bytes. The read limit is 1 MiB for a text file. The tool refuses a non-UTF-8 file or a file with a NUL byte. Set `content = false` to read the revision and size of a file without its bytes
+
+End a path in `/` to read a folder, for example `Notes/`. Use `./` for the root if the allowlist includes the whole vault. The `entries` list contains immediate files and folders by vault-relative path. Folder entries end in `/`, and the list excludes hidden entries and symlinks. Set `content = false` to get only `path` and `revision`. A folder revision tracks changes to the directory itself, not changes to file contents
 
 `attachment_view` accepts `.png`, `.jpg`, `.jpeg` and `.pdf` files up to 5 MiB. It accepts single-frame images up to 16 megapixels. It returns their original bytes in the same MCP image block that `excalidraw_render` uses. For a PDF, it returns one page as PNG, with at most 1600 pixels on the longest side. Pass `page = 1` for the first page, or omit `page`. The tool does not extract PDF text
 
@@ -50,11 +52,11 @@ PDF preview needs Poppler's `pdftoppm` on the server's `PATH`. The Nix package a
 
 ## Writing
 
-Every write tool checks the revision first and replaces the file atomically. Run `obsidian.agentsmd` before the first edit of a session
+Run `obsidian.agentsmd` before the first edit of a session. Read the current revision before you replace, rename, or delete an entry
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `obsidian.write` | `path`, `content`, `expected_revision = null`, `all_warnings = false` | `path`, `revision`, and `warnings` when a rule or a checker reports one |
+| `obsidian.write` | `path`, `content` (omit for folders), `expected_revision = null`, `all_warnings = false` | `path`, `revision`, and `warnings` when a rule or a checker reports one |
 | `obsidian.attachment_write` | `path`, `data_base64`, `expected_revision = null` | `path` and `revision` of a PNG, JPEG or PDF |
 | `obsidian.update` | `path`, `old`, `new`, `expected_revision`, `all_warnings = false` | The same result, after one exact replacement |
 | `obsidian.rename` | `path`, `new_name`, `expected_revision` | `path` of the new name, `previous_path`, `revision`, and `updated`: the documents whose links changed, each with its revision |
@@ -62,11 +64,11 @@ Every write tool checks the revision first and replaces the file atomically. Run
 | `obsidian.memory_write` | `name`, `content`, `expected_revision = null` | The new revision and path, with `index_revision` when the server updates `MEMORY.md` |
 | `obsidian.memory_delete` | `name`, `expected_revision` | `path`, `revision`, `trash`, and `index_revision` after the line leaves `MEMORY.md` |
 
-- **`write`** creates a file when `expected_revision` is absent or null. It refuses an existing path, so a replacement always names the revision that `obsidian.read` returned
+- **`write`** needs `content` for a file. It creates a new file without `expected_revision` and refuses to replace an existing file without its revision. To create a folder, end `path` in `/` and omit `content` and `expected_revision`. Its parent must already exist
 - **`attachment_write`** takes standard base64 without a data URL prefix. The same formats and source size limits apply as for `attachment_view`. It stores the original bytes and refuses encrypted PDFs. To replace a file, get its revision with `obsidian.read(path, content = false)`. The tool checks the file format instead of running the text rules or checker
 - **`update`** replaces the one place where `old` occurs. The fragment must occur exactly once, and two overlapping matches refuse the edit
-- **`rename`** keeps the directory and the file extension, and refuses an existing name. It updates the visible links to the old name. It refuses when a link cannot change safely, and it runs the write rules on every document it is about to change
-- **`delete`** needs a configured trash directory. It refuses when a visible document would lose the target of a link, and it refuses a path that the allowlist names directly
+- **`rename`** accepts a file or folder and keeps it in the same parent. See [rename and delete](graph.md#rename-and-delete) for link checks and limits
+- **`delete`** moves a file or empty folder to the configured trash. See [rename and delete](graph.md#rename-and-delete) for the refusal conditions
 - **`memory_write`** updates the line of the note in `MEMORY.md`. Pass `name = "MEMORY.md"` to replace the index as a whole. The server checks the index before that write
 - **`memory_delete`** hides a note rather than destroying it: the copy stays in the agent trash beside the notes, and the line leaves the index in the same call
 

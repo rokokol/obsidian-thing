@@ -7,6 +7,7 @@ from wave import open as wave_open
 import pytest
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
+from pypdf.constants import UserAccessPermissions as Permission
 
 from obsidian_thing.search import SearchIndex
 from obsidian_thing.search_attachments import attachment_parts
@@ -115,6 +116,48 @@ def test_media_queue_and_page_matches(tmp_path, monkeypatch):
         index.index('fake.jpg')
     (root / 'red.png').write_bytes(b'changed')
     assert [hit['path'] for hit in index.query('red square', 10)['matches']] == ['pages.pdf']
+
+
+def test_encrypted_pdf_requires_passwordless_open_and_extract_permission(tmp_path, monkeypatch):
+    root = tmp_path / 'vault'
+    root.mkdir()
+    state = tmp_path / 'state'
+    state.mkdir()
+    for name, password, permissions in (
+        ('allowed.pdf', '', Permission.EXTRACT),
+        ('restricted.pdf', '', Permission.PRINT | Permission.EXTRACT_TEXT_AND_GRAPHICS),
+        ('password.pdf', 'test-open-password', Permission.EXTRACT),
+    ):
+        writer = PdfWriter()
+        writer.add_blank_page(80, 120)
+        writer.add_blank_page(120, 80)
+        writer.encrypt(password, owner_password='test-owner-password', permissions_flag=permissions)
+        writer.write(root / name)
+    monkeypatch.setenv('TEST_MULTIMODAL_KEY', 'synthetic-key')
+    index = SearchIndex(Vault(root, ['.']), dict(provider='openrouter', model='google/gemini-embedding-2',
+                        dimensions=2, route='google-vertex/us', key_env='TEST_MULTIMODAL_KEY', allow_cloud=True,
+                        include_paths=['.'], allowed_mime_types=['application/pdf']), state)
+    assert index.embedder is not None
+    pages = []
+
+    def respond(request, *, timeout):
+        from base64 import b64decode
+
+        part, = json.loads(request.data)['input'][0]['content']
+        pdf = PdfReader(BytesIO(b64decode(part['input_file']['data'].split(',', 1)[1])))
+        page, = pdf.pages
+        pages.append(int(page.mediabox.width))
+        return BytesIO(b'{"data":[{"embedding":[1,0]}]}')
+
+    monkeypatch.setattr(index.embedder.http, 'open', respond)
+    for name, reason in [('restricted.pdf', 'permit extraction'), ('password.pdf', 'requires a password')]:
+        with pytest.raises(VaultError, match=reason):
+            index.index(name)
+    assert not pages
+    result = index.index('allowed.pdf')
+    assert result['chunks'] == 2
+    assert pages == [80, 120]
+    assert PdfReader(root / 'allowed.pdf').is_encrypted
 
 
 def test_full_scan_detects_changed_attachment_with_unchanged_stamp(tmp_path, monkeypatch):

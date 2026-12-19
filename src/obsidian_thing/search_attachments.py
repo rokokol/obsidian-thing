@@ -9,6 +9,7 @@ from typing import Iterator
 
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
+from pypdf.constants import UserAccessPermissions
 from pypdf.errors import PyPdfError
 
 from .vault import VaultError
@@ -86,9 +87,16 @@ def _validate_media(mime: str, data: bytes) -> float | int | None:
 
 
 def _pdf_pages(reader: PdfReader, limit: int) -> int:
-    pages = len(reader.pages)
     if reader.is_encrypted:
-        raise VaultError('The PDF is encrypted; the index cannot read it')
+        permissions_valid = getattr(reader, 'are_permissions_valid', False)
+        if permissions_valid is None:
+            raise VaultError('The PDF requires a password to open')
+        if not permissions_valid:
+            raise VaultError('Cannot verify the PDF permissions')
+        permissions = reader.user_access_permissions
+        if permissions is None or not permissions & UserAccessPermissions.EXTRACT:
+            raise VaultError('The PDF does not permit extraction for indexing')
+    pages = len(reader.pages)
     if not 1 <= pages <= limit:
         raise VaultError(f'The PDF has {pages} pages; the configured limit is {limit}')
     return pages
